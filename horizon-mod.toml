@@ -1,0 +1,13 @@
+id = "dyton_pro"
+name = "DYTON PRO+ v2.1 (Horizon Native Rust)"
+version = "2.1.0"
+description = "Horizon 26.3 Native Rust Mod: 120 modül, 3B ESP kamera perspektif izdüşümü, hareket/savaş motoru, 12 temalı ClickGUI ve 6 dil desteği."
+authors = ["Dyton Systems"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

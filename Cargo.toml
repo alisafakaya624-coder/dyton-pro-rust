@@ -1,0 +1,19 @@
+[package]
+name = "dyton_pro"
+version = "2.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "DYTON PRO+ v2.1 — Horizon 26.3 Native Rust Mod Engine"
+
+[lib]
+name = "dyton_pro"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "dyton-cli"
+path = "src/bin/dyton_cli.rs"
+
+[dependencies]
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

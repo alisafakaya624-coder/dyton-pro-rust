@@ -1,0 +1,12 @@
+[package]
+name = "horizon-mod-api"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "mod_api"
+path = "src/lib.rs"
+
+[dependencies]
+horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }

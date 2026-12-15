@@ -1,0 +1,9 @@
+[package]
+name = "horizon-mod-points"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "mod_points"
+path = "src/lib.rs"

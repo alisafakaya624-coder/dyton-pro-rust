@@ -1,0 +1,11 @@
+/target/
+*.hmod
+*.rmeta
+*.pyc
+__pycache__/
+*.blend1
+*.swp
+*.swo
+.DS_Store
+/dyton_pro.json
+/AUDIT_ISSUES.md
