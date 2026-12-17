@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DYTON PRO+ v5.2 — Horizon 26.3 Native Rust Client</title>
+<style>
+  :root { --bg:#070a0f; --panel:#0d131d; --accent:#00f5d4; --accent2:#7c3aed; --text:#f1f5f9; --muted:#94a3b8; }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:Inter,system-ui,-apple-system,sans-serif;}
+  body{background:radial-gradient(circle at 20% 0%,#0f2230 0%,var(--bg) 55%);color:var(--text);min-height:100vh;overflow-x:hidden;}
+  canvas#bg{position:fixed;inset:0;z-index:-1;opacity:.55;}
+  nav{display:flex;justify-content:space-between;align-items:center;padding:20px 8%;border-bottom:1px solid #ffffff12;backdrop-filter:blur(12px);position:sticky;top:0;background:#070a0fcc;}
+  .logo{font-weight:900;letter-spacing:2px;font-size:1.15rem;color:var(--accent);}
+  .nav-links a{color:var(--muted);text-decoration:none;margin-left:24px;font-size:.9rem;transition:.2s;}
+  .nav-links a:hover{color:var(--accent);}
+  .hero{text-align:center;padding:96px 8% 72px;max-width:960px;margin:auto;}
+  .badge{display:inline-block;padding:6px 14px;border-radius:999px;border:1px solid #00f5d444;background:#00f5d412;color:var(--accent);font-size:.78rem;font-weight:600;margin-bottom:22px;}
+  h1{font-size:clamp(2.4rem,6vw,4.2rem);line-height:1.05;font-weight:900;margin-bottom:18px;background:linear-gradient(90deg,#fff,#00f5d4,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+  .hero p{color:var(--muted);font-size:1.1rem;line-height:1.6;max-width:680px;margin:0 auto 34px;}
+  .cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;}
+  .btn{padding:14px 28px;border-radius:10px;font-weight:700;text-decoration:none;font-size:.95rem;transition:.2s;}
+  .btn-primary{background:var(--accent);color:#041014;box-shadow:0 0 28px #00f5d455;}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 0 38px #00f5d488;}
+  .btn-ghost{border:1px solid #ffffff26;color:#fff;background:#ffffff08;}
+  .btn-ghost:hover{border-color:var(--accent);color:var(--accent);}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px;max-width:960px;margin:20px auto 72px;padding:0 8%;}
+  .stat{background:var(--panel);border:1px solid #ffffff14;border-radius:14px;padding:22px;text-align:center;}
+  .stat b{font-size:2rem;color:var(--accent);display:block;}
+  .stat span{color:var(--muted);font-size:.82rem;}
+  .section{max-width:1120px;margin:0 auto 88px;padding:0 8%;}
+  .section h2{font-size:1.9rem;margin-bottom:28px;border-left:3px solid var(--accent);padding-left:14px;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;}
+  .card{background:linear-gradient(180deg,#101724,#0b1018);border:1px solid #ffffff14;border-radius:14px;padding:22px;transition:.2s;}
+  .card:hover{border-color:#00f5d466;transform:translateY(-3px);}
+  .card h3{font-size:1.05rem;margin-bottom:8px;color:#fff;}
+  .card p{color:var(--muted);font-size:.88rem;line-height:1.55;}
+  .tag{display:inline-block;margin-bottom:10px;font-size:.7rem;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:1px;}
+  pre{background:#090d14;border:1px solid #ffffff16;border-radius:12px;padding:18px;overflow-x:auto;color:#a5f3fc;font-size:.86rem;line-height:1.6;}
+  footer{text-align:center;padding:36px 8%;border-top:1px solid #ffffff10;color:var(--muted);font-size:.85rem;}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<nav>
+  <div class="logo">DYTON PRO+</div>
+  <div class="nav-links">
+    <a href="#features">Özellikler</a>
+    <a href="#builders">Otonom Botlar</a>
+    <a href="#install">Kurulum</a>
+    <a href="https://github.com/alisafakaya624-coder/dyton-pro-rust">GitHub</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <div class="badge">v5.2.0 IMMORTAL EDITION • HORIZON 26.3 • SAF RUST</div>
+  <h1>Sıfır Bağımlılık.<br/>200 Gerçek Modül.</h1>
+  <p>Linux, Windows ve macOS için saf Rust ile yazılmış, 60+ FPS odaklı yeni nesil Minecraft client. 17 GPU WGSL gökyüzü, 4 otonom bot, 150+ hazır şematik, Resim/3B Model/Yazı dönüştürücü ve müzik reaktif VFX.</p>
+  <div class="cta">
+    <a class="btn btn-primary" href="https://github.com/alisafakaya624-coder/dyton-pro-rust/releases/tag/v5.2.0">v5.2.0 İndir (.hmod + Shaders)</a>
+    <a class="btn btn-ghost" href="https://github.com/alisafakaya624-coder/dyton-pro-rust">Kaynak Kodu (GitHub)</a>
+  </div>
+</section>
+
+<section class="stats">
+  <div class="stat"><b>200 / 200</b><span>Tam Bağlı Modül</span></div>
+  <div class="stat"><b>17</b><span>GPU WGSL Gökyüzü</span></div>
+  <div class="stat"><b>150+</b><span>Hazır Auto-Build Yapısı</span></div>
+  <div class="stat"><b>0</b><span>Harici Cargo Kütüphanesi</span></div>
+  <div class="stat"><b>3 OS</b><span>Linux • Windows • macOS</span></div>
+</section>
+
+<section class="section" id="features">
+  <h2>Neden DYTON PRO+?</h2>
+  <div class="grid">
+    <div class="card"><div class="tag">Otonom Botlar</div><h3>PvP, A* Madenci, İnşa & Balıkçı</h3><p>5 durumlu PvP botu (crit-hop + kalkan kırma + gapple/pot), Baritone tarzı 3B A* yol bulucu (/dy goto, /dy mine), 3B hologramlı Auto Builder ve AFK balıkçı.</p></div>
+    <div class="card"><div class="tag">İlk & Benzersiz</div><h3>Resim, 3B .OBJ & Yazı → Yapı</h3><p>Herhangi bir PNG/JPG resmi (48 renk paleti), Blender .OBJ 3B modelini veya metni saniyeler içinde Minecraft şematiğine çevirip oyunda inşa ettir.</p></div>
+    <div class="card"><div class="tag">Görsel & Shader</div><h3>17 GPU Gökyüzü + Ultra Realism</h3><p>Aurora, Kara Delik, Satürn, Güneş Sistemi, Samanyolu, Meteor Yağmuru, Synthwave ve ACES Filmic Ultra Realism shaderpack.</p></div>
+    <div class="card"><div class="tag">Ses & Canlılık</div><h3>Müzik Reaktif 3B VFX</h3><p>Linux PipeWire/PulseAudio 12-bant Goertzel DSP ile 3B pelerin, el parıltısı, nişangâh aurası ve HUD spektrumu müziğin basına göre nabız atar.</p></div>
+    <div class="card"><div class="tag">Sunucu Dengesi</div><h3>Tek Komutla /dy legit</h3><p>Abartısız 3.25 menzil, insanlaştırılmış mikro-jitter dönüş, JumpReset Velocity, W-Tap, KeepSprint, Auto-MLG Water Bucket ve /dy panic.</p></div>
+    <div class="card"><div class="tag">Performans</div><h3>60+ FPS Adaptive Governor</h3><p>RLE birleştirmeli ve BlockKey önbellekli canlı renkli Mini-Harita, düz draw.fill() HUD'lar ve FPS 35 altına inince VFX bütçesini otomatik dengeleyen koruyucu.</p></div>
+  </div>
+</section>
+
+<section class="section" id="install">
+  <h2>Hızlı Kurulum</h2>
+  <pre># 1. Linux (Kaynak koddan paketle ve Horizon'da derle)
+./scripts/package-hmod.sh
+horizon-launcher native-build --instance horizon --trust-native-code
+
+# 2. Windows (PowerShell 1-Tık Kurucu)
+powershell -ExecutionPolicy Bypass -File .\scripts\install-dyton.ps1
+
+# 3. Resim / 3B Model / 3B Yazıyı Minecraft Yapısına Çevir
+python3 scripts/image_to_schematic.py foto.png 48 wall --dither
+python3 scripts/obj_to_schematic.py ejderha.obj 40 obsidian
+python3 scripts/text_to_schematic.py "DYTON+" diamond_block</pre>
+</section>
+
+<footer>DYTON PRO+ v5.2.0 IMMORTAL EDITION • MIT License • Built with Rust &amp; Horizon 26.3</footer>
+<script>
+const c=document.getElementById('bg'),x=c.getContext('2d');
+let w,h,pts=[];
+function rs(){w=c.width=innerWidth;h=c.height=innerHeight;}
+addEventListener('resize',rs);rs();
+for(let i=0;i<70;i++)pts.push({x:Math.random()*w,y:Math.random()*h,vx:(Math.random()-.5)*.35,vy:(Math.random()-.5)*.35});
+(function loop(){
+  x.clearRect(0,0,w,h);
+  for(const p of pts){p.x=(p.x+p.vx+w)%w;p.y=(p.y+p.vy+h)%h;x.fillStyle='#00f5d488';x.fillRect(p.x,p.y,2,2);}
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
