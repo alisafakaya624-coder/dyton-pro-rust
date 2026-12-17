@@ -33,6 +33,17 @@ cd ~/dyton-pro-rust
 ```
 *(Not: `Horizon'ım` profilini de yeni tag'e çekmek için: `~/İndirilenler/horizon-launcher instance version horizon-m <yeni-tag>`)*
 
+## 5. Resimden Yapıya (Pixel Art & Map Art)
+Herhangi bir PNG / JPG / WEBP / BMP resmi Minecraft şematiğine çevirip doğrudan `/dy build gui` listesine eklemek için (yeniden derleme gerekmez!):
+```bash
+# Dikey duvar tablosu (48 blok genişlik, Floyd-Steinberg yumuşatmalı):
+python3 ~/dyton-pro-rust/scripts/image_to_schematic.py ~/Resimler/foto.png 48 wall --dither
+
+# Yatay yer / harita sanatı (Map Art):
+python3 ~/dyton-pro-rust/scripts/image_to_schematic.py ~/Resimler/foto.png 64 floor --dither
+```
+*(48 renkli gerçek Minecraft bloğu paleti, şeffaf PNG desteği ve otomatik malzeme listesi dahildir.)*
+
 ## 4. Windows'ta Kurulum
 1. GitHub Releases (`v5.2.0`) sayfasından `dyton_pro.hmod` ve `assets/*.hshader` dosyalarını indir.
 2. `powershell -ExecutionPolicy Bypass -File .\scripts\install-dyton.ps1` çalıştır.
