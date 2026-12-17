@@ -1179,6 +1179,106 @@ fn dy_detect_mode_from_fog(fc: vec3<f32>) -> i32 {
     return best_mode;
 }
 
+fn dy_sky_palette_100(idx: i32) -> mat3x3<f32> {
+    let fi = f32(idx);
+    let p_a = vec3<f32>(0.5, 0.5, 0.5);
+    let p_b = vec3<f32>(0.5, 0.5, 0.5);
+    let h1 = fract(fi * 0.61803399);
+    let h2 = fract(h1 + 0.27 + 0.09 * f32(idx % 5));
+    let h3 = fract(h1 + 0.62 + 0.07 * f32(idx % 7));
+    let phase = vec3<f32>(0.0, 0.33, 0.67);
+    let c1 = p_a + p_b * cos(6.28318 * (vec3<f32>(h1) + phase));
+    let c2 = p_a + p_b * cos(6.28318 * (vec3<f32>(h2) + phase));
+    let c3 = p_a + p_b * cos(6.28318 * (vec3<f32>(h3) + phase));
+    return mat3x3<f32>(c1 * 0.14, c2 * 0.95, c3 * 1.15);
+}
+
+fn dy_sky_cosmic_pack(dir: vec3<f32>, t: f32, idx: i32) -> vec3<f32> {
+    let pal = dy_sky_palette_100(idx);
+    let bg = pal[0];
+    let c1 = pal[1];
+    let c2 = pal[2];
+    let arch = idx % 10;
+    let fi = f32(idx);
+    let up = clamp(dir.y, 0.0, 1.0);
+    let horiz = pow(1.0 - abs(dir.y), 3.0 + f32(idx % 4) * 1.2);
+    let ang = atan2(dir.z, dir.x);
+    let spd = 0.25 + f32(idx % 5) * 0.14;
+    var col = mix(c1 * 0.38, bg, pow(up, 0.55));
+    col += mix(c1, c2, 0.5 + 0.5 * sin(ang * 2.0 + t * spd)) * horiz * 0.45;
+
+    // Crisp twinkling starfield unique to each index
+    let scell = floor(dir * (140.0 + f32(idx % 7) * 28.0));
+    let sh = fract(sin(dot(scell, vec3<f32>(12.9898, 78.233, 37.719)) + fi * 1.37) * 43758.5453);
+    if sh > 0.992 {
+        let tw = 0.55 + 0.45 * sin(t * 3.5 + sh * 120.0);
+        col += vec3<f32>(1.0, 0.98, 0.95) * tw * (0.35 + 0.65 * up);
+    }
+
+    if arch == 0 {
+        // Layered Nebula Clouds
+        let w = 0.5 + 0.5 * sin(dir.x * 5.0 + t * spd) * cos(dir.z * 5.0 - dir.y * 4.0);
+        col += mix(c1, c2, w) * pow(w, 2.2) * (0.35 + 0.55 * up);
+    } else if arch == 1 {
+        // Dual-Ribbon Aurora Curtains
+        let band = sin(ang * (4.0 + f32(idx % 4)) + t * spd * 1.8) * 0.18 + 0.32;
+        let ribbon = exp(-abs(dir.y - band) * 14.0);
+        let rays = 0.5 + 0.5 * sin(ang * 26.0 + t * 2.0);
+        col += mix(c1, c2, rays) * ribbon * 1.25;
+    } else if arch == 2 {
+        // Ringed Planet / Gas Giant
+        let pdir = normalize(vec3<f32>(cos(fi), 0.38, sin(fi)));
+        let dp = dot(dir, pdir);
+        let r = 0.14 + f32(idx % 4) * 0.03;
+        if dp > cos(r) {
+            let stripe = 0.5 + 0.5 * sin((dir.y - pdir.y) * 65.0 + fi);
+            col = mix(c1, c2, stripe) * (0.55 + 0.45 * clamp((dir.x - pdir.x) * 4.0 + 0.5, 0.0, 1.0));
+        }
+        let ring = exp(-abs(dir.y - pdir.y - (dir.x - pdir.x) * 0.35) * 48.0) * smoothstep(cos(r * 2.1), cos(r * 1.2), dp);
+        col += c2 * ring * 0.9;
+    } else if arch == 3 {
+        // Twin Suns Horizon
+        let s1 = normalize(vec3<f32>(0.55, 0.22, -0.78));
+        let s2 = normalize(vec3<f32>(0.32, 0.34, -0.88));
+        col += c1 * pow(max(dot(dir, s1), 0.0), 90.0) * 2.4;
+        col += c2 * pow(max(dot(dir, s2), 0.0), 140.0) * 2.8;
+    } else if arch == 4 {
+        // Cyber Dome Grid
+        let gx = abs(fract(dir.x * 10.0 + t * 0.15) - 0.5);
+        let gz = abs(fract(dir.z * 10.0 - t * 0.15) - 0.5);
+        let line = smoothstep(0.46, 0.495, max(gx, gz));
+        col += mix(c1, c2, up) * line * (0.25 + 0.75 * up);
+    } else if arch == 5 {
+        // Spiral Galaxy Overhead
+        let r = length(dir.xz) + 0.001;
+        let arm = 0.5 + 0.5 * sin(ang * (2.0 + f32(idx % 3)) + r * 14.0 - t * spd * 1.5);
+        let core = exp(-r * 3.8) * smoothstep(0.1, 0.85, dir.y);
+        col += mix(c1, c2, arm) * (pow(arm, 2.5) * exp(-r * 1.8) * up + core * 1.8);
+    } else if arch == 6 {
+        // Astral Eclipse Ring
+        let mdir = normalize(vec3<f32>(sin(fi * 1.7), 0.46, cos(fi * 1.7)));
+        let d = acos(clamp(dot(dir, mdir), -1.0, 1.0));
+        let corona = exp(-abs(d - 0.11) * 42.0);
+        if d < 0.105 { col *= 0.05; }
+        col += mix(c1, c2, 0.5 + 0.5 * sin(ang * 8.0 + t * 2.5)) * corona * 2.2;
+    } else if arch == 7 {
+        // Liquid Caustic Waves
+        let v = sin(dir.x * 9.0 + t * spd * 2.0) + cos(dir.z * 9.0 - t * spd * 1.6) + sin((dir.x + dir.z) * 6.0 + dir.y * 8.0);
+        let caustic = pow(clamp(1.0 - abs(v) * 0.45, 0.0, 1.0), 3.0);
+        col += mix(c1, c2, caustic) * caustic * 0.95;
+    } else if arch == 8 {
+        // Prism Sunbeams / Godrays
+        let ray = pow(0.5 + 0.5 * sin(ang * (8.0 + f32(idx % 6)) + t * spd), 4.0);
+        col += mix(c1, c2, ray) * ray * (0.2 + 0.6 * horiz);
+    } else {
+        // Hyper-Warp Tunnel Stars
+        let r = length(dir.xz);
+        let streak = pow(0.5 + 0.5 * sin(ang * 32.0 + fi), 6.0) * pow(0.5 + 0.5 * sin(r * 22.0 - t * 4.0), 3.0);
+        col += mix(c1, c2, r) * streak * up * 1.3;
+    }
+    return col * dyton_sky_intensity;
+}
+
 fn sky(input: SkyInput) -> vec4<f32> {
     if frame.dimension != 0 {
         return input.color;
@@ -1227,6 +1327,8 @@ fn sky(input: SkyInput) -> vec4<f32> {
         color = dy_sky_crimson_moon(dir, t);
     } else if mode == 18 {
         color = dy_sky_sakura_twilight(dir, t);
+    } else if mode >= 19 && mode <= 118 {
+        color = dy_sky_cosmic_pack(dir, t, mode - 19);
     } else {
         color = dy_sky_realistic(dir, t);
     }
@@ -1254,12 +1356,12 @@ EXTRA_TOML_OPTIONS = r'''
 
 [[options]]
 id = "dyton_sky_mode"
-name = "DYTON Sky Mode (0=Auto GUI, 1..18 Custom GPU Skies)"
-description = "0 follows DYTON ClickGUI live; 1 Nebula, 2 Aurora, 3 Plasma, 4 Realistic, 5 Black Hole, 6 Saturn, 7 Blood Eclipse, 8 Solar System, 9 Milky Way, 10 Meteor Shower, 11 Supernova, 12 Synthwave, 13 Binary Stars, 14 Pulsar, 15 Wormhole, 16 Cyber Grid, 17 Crimson Moon, 18 Sakura Twilight."
+name = "DYTON Sky Mode (0=Auto GUI, 1..118 Custom GPU Skies)"
+description = "0 follows DYTON ClickGUI live; 1..18 handcrafted flagship skies, 19..118 = 100 Cosmic Pack procedural GPU skies (10 archetypes x 10 curated palettes)."
 type = "float"
 default = 0.0
 min = 0.0
-max = 18.0
+max = 118.0
 step = 1.0
 
 [[options]]

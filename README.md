@@ -1,7 +1,7 @@
 # DYTON PRO+ v5.0 — IMMORTAL EDITION (Horizon 26.3 Native Rust Client)
 
 **DYTON PRO+** is a zero-external-dependency, pure-Rust, cross-platform (Linux / Windows / macOS) native mod & visual suite built for **Horizon 26.3 (Minecraft 1.21+)**.  
-Engineered for high-FPS responsiveness even on low-power laptops, featuring **200 fully wired modules (100% active, zero placeholders) across 11 categories**, **17 real GPU WGSL custom skies**, **Autonomous PvP, 3D A\* Pathfinding/Mining & AFK Fishing Bots**, **Ghost Replay Racer**, **Catmull-Rom Cinematic Camera**, **Legal Multi-Format Schematic Builder & Studio**, **Live Colored Block Minimap**, **PipeWire/PulseAudio Music-Reactive VFX**, **Cross-Platform Discord IPC Rich Presence**, and a **Smoked-Obsidian & Prism Liquid Glass ClickGUI**.
+Engineered for high-FPS responsiveness even on low-power laptops, featuring **200 fully wired modules (100% active, zero placeholders) across 11 categories**, **118 real GPU WGSL custom skies**, **Autonomous PvP, 3D A\* Pathfinding/Mining & AFK Fishing Bots**, **Ghost Replay Racer**, **Catmull-Rom Cinematic Camera**, **Legal Multi-Format Schematic Builder & Studio**, **Live Colored Block Minimap**, **PipeWire/PulseAudio Music-Reactive VFX**, **Cross-Platform Discord IPC Rich Presence**, and a **Smoked-Obsidian & Prism Liquid Glass ClickGUI**.
 
 ---
 
@@ -13,7 +13,7 @@ Engineered for high-FPS responsiveness even on low-power laptops, featuring **20
 - **Otonom İnşa Botu & Şematik Stüdyosu (`auto_build`)** — Pure-Rust zero-dependency GZIP/ZLIB/DEFLATE + Big-Endian NBT decoder supporting **Sponge `.schem` (v1/v2/v3)**, **Litematica `.litematic`**, **Vanilla/Create `.nbt`**, and **`.json`** blueprints; includes **8 built-in CC0 functional farms**, 3-pass farm placement ordering (structure → fluids → redstone/crops), **full-color 3D shaded block hologram preview**, live **Materials Checklist HUD**, Creative auto-equip, Survival inventory consumption/pause, Copy-Paste (`pos1`/`pos2`), and official GitHub REST API search/download.
 
 ### 2. Visuals, 3D VFX & Custom GPU Shaders
-- **17 GPU WGSL Custom Skies (`custom_sky`)** — `Aurora`, `Nebula`, `Plasma`, `Black Hole`, `Saturn`, `Blood Eclipse`, `Solar System`, `Milky Way`, `Meteor Shower`, `Supernova`, `Synthwave`, `Binary Stars`, `Pulsar`, `Wormhole`, `Cyber Grid`, `Crimson Moon`, `Sakura Twilight` with brightness-invariant chromaticity auto-sync.
+- **118 GPU WGSL Custom Skies (`custom_sky`)** — `Aurora`, `Nebula`, `Plasma`, `Black Hole`, `Saturn`, `Blood Eclipse`, `Solar System`, `Milky Way`, `Meteor Shower`, `Supernova`, `Synthwave`, `Binary Stars`, `Pulsar`, `Wormhole`, `Cyber Grid`, `Crimson Moon`, `Sakura Twilight` with brightness-invariant chromaticity auto-sync.
 - **2 Custom Horizon Shaderpacks** — [dyton_realistic_pro.hshader](assets/dyton_realistic_pro.hshader) and [dyton_ultra_realism.hshader](assets/dyton_ultra_realism.hshader) (soft shadows, reflective wavy water, PBR micro-specular, hemisphere GI, crevice AO, ACES Filmic tonemapping + all 17 skies).
 - **Corz-Inspired Visuals Pro Suite (DYTON Style)**:
   - **3D Overhead Player Cards (`nametags`)**: Smoked-Obsidian card with name + green integer HP, `1px` cyan divider, sleek HP bar, distance + ping subtitle, and **6 live `8×8` pixel-art equipment icons** (Helmet, Chestplate, Leggings, Boots, Main Hand, Off Hand — including emerald-eyed Totem of Undying & Golden Apple).
