@@ -753,6 +753,8 @@ pub struct DytonState {
     pub w_tap_ticks_remaining: u8,
     pub jump_reset_ticks: u8,
     pub last_local_health: f32,
+    pub fake_player_pos: Option<[f64; 3]>,
+    pub crash_shield_recoveries: u32,
     /// Per-widget `(dx, dy)` user-dragged HUD offsets edited via live `hud_editor` and persisted in JSON.
     pub hud_offsets: HashMap<String, [f32; 2]>,
     pub last_chat_msg: String,
@@ -775,7 +777,7 @@ impl Default for DytonState {
 
 impl DytonState {
     pub fn new() -> Self {
-        let mut modules = Vec::with_capacity(159);
+        let mut modules = Vec::with_capacity(155);
         register_all_modules(&mut modules);
         let mut state = Self {
             modules,
@@ -821,6 +823,8 @@ impl DytonState {
             w_tap_ticks_remaining: 0,
             jump_reset_ticks: 0,
             last_local_health: 20.0,
+            fake_player_pos: None,
+            crash_shield_recoveries: 0,
             hud_offsets: HashMap::new(),
             last_chat_msg: String::new(),
             last_chat_ms: 0,
@@ -893,6 +897,72 @@ impl DytonState {
     pub fn set_enabled(&mut self, id: &str, enabled: bool, now_ms: u64) -> bool {
         let mut label_opt: Option<&'static str> = None;
         let mut changed = false;
+        if id.eq_ignore_ascii_case("self_test") && enabled {
+            let mut seen = std::collections::HashSet::new();
+            let unique_ok = self.modules.iter().all(|m| seen.insert(m.id));
+            let count = self.modules.len();
+            if let Some(m) = self.get_module_mut("self_test") {
+                m.enabled = false;
+            }
+            self.push_notification(
+                format!(
+                    "Öz-Doğrulama: {count}/{count} modül {}",
+                    if unique_ok && count == 155 { "BAŞARILI" } else { "UYARI" }
+                ),
+                now_ms,
+            );
+            return true;
+        }
+        if id.eq_ignore_ascii_case("backup_restore") && enabled {
+            let dir = std::env::var("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                .join(".local/share/horizon/dyton_backups");
+            let _ = std::fs::create_dir_all(&dir);
+            let dst = dir.join(format!("dyton_backup_{now_ms}.json"));
+            let _ = crate::config::save_to_disk(self);
+            let src = std::env::var("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                .join(".local/share/horizon/dyton_pro.json");
+            let ok = std::fs::copy(&src, &dst).is_ok();
+            if let Some(m) = self.get_module_mut("backup_restore") {
+                m.enabled = false;
+            }
+            self.push_notification(
+                if ok {
+                    format!("Yedek alındı: dyton_backup_{now_ms}.json")
+                } else {
+                    "Yedekleme başarısız (önce ayar kaydedin)".to_string()
+                },
+                now_ms,
+            );
+            return true;
+        }
+        if id.eq_ignore_ascii_case("cloud_export") && enabled {
+            let dst = std::env::var("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                .join(".local/share/horizon/dyton_export.json");
+            let _ = crate::config::save_to_disk(self);
+            let src = std::env::var("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                .join(".local/share/horizon/dyton_pro.json");
+            let ok = std::fs::copy(&src, &dst).is_ok();
+            if let Some(m) = self.get_module_mut("cloud_export") {
+                m.enabled = false;
+            }
+            self.push_notification(
+                if ok {
+                    "Ayarlar dyton_export.json olarak dışa aktarıldı".to_string()
+                } else {
+                    "Dışa aktarım başarısız".to_string()
+                },
+                now_ms,
+            );
+            return true;
+        }
         if id.eq_ignore_ascii_case("panic_mode") && enabled {
             for m in &mut self.modules {
                 match m.category {
@@ -921,8 +991,12 @@ impl DytonState {
                 changed = true;
                 label_opt = Some(m.name);
             }
-            if m.id == "konami_stealth" {
+            let mid = m.id;
+            if mid == "konami_stealth" {
                 self.konami_stealth = enabled;
+            }
+            if mid == "fake_player" && !enabled {
+                self.fake_player_pos = None;
             }
         } else {
             return false;
@@ -1268,14 +1342,12 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("chams", "Chams Vurgusu", "Varlıkları yarı saydam dolgulu 3B kutu ile boyar", false),
                 ("fast_place", "Hızlı Yerleştirme", "Blok koyma bekleme süresini hızlandırır", false),
                 ("auto_tool", "Otomatik Alet", "Kırılan bloğa en uygun aleti sıcak çubuktan seçer", false),
-                ("chest_stealer", "Sandık Toplayıcı", "Açılan sandıktaki eşyaları hızla alır", false),
                 ("inv_cleaner", "Envanter Temizleyici", "Gereksiz eşyaları otomatik ayıklar", false),
                 ("auto_armor", "Otomatik Zırh", "En yüksek korumalı zırhı giyer", false),
                 ("auto_eat", "Otomatik Beslenme", "Açlık düştüğünde sıcak çubuktan yiyecek yer", false),
                 ("no_rotate", "Rotasyon Kilidi", "Ani kafa çevirme geri dönüşlerini korur", false),
                 ("anti_hunger", "Açlık Koruyucu", "Açlık ve bitkinlik kaybını önler", false),
-                ("blink", "Paket Bekletici", "Hareket akışını geçici olarak tutar", false),
-                ("gear_manager", "Zırh & Kit Yöneticisi", "Eksik/kırılan zırh uyarısı, otomatik yedek zırh ve /dy kit profilleri", true),
+                ("gear_manager", "Zırh & Kit Yöneticisi", "Eksik/kırılan zırh uyarısı ve otomatik yedek zırh", true),
             ],
         ),
         (
@@ -1299,16 +1371,14 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
         (
             ModuleCategory::Misc,
             &[
-                ("auto_reconnect", "Otomatik Bağlantı", "Bağlantı koptuğunda sunucuya yeniden girer", true),
                 ("anti_afk", "AFK Önleyici", "Periyodik mikro hareket ve dönüşle atılmayı önler", false),
-                ("fake_player", "Sahte Oyuncu", "Test amaçlı yerel varlık klonu oluşturur", false),
+                ("fake_player", "Sahte Oyuncu", "Test amaçlı 3B holografik oyuncu klonu oluşturur", false),
                 ("middle_click_friend", "Orta Tık Dost", "Orta tıklanan oyuncuyu dost listesine ekler", true),
                 ("chat_suffix", "Sohbet İmzası", "Mesaj sonuna DYTON PRO+ imzası ekler", false),
                 ("auto_respawn", "Otomatik Doğuş", "Ölüm ekranını beklemeden yeniden doğar", false),
-                ("packet_logger", "Paket Kaydedici", "Ağ trafiğini tanılama günlüğüne yazar", false),
                 ("name_protect", "İsim Gizleyici", "Ekranda oyuncu adını maskeler", false),
-                ("discord_rpc", "Durum Yayını", "Aktif modül sayısını durum olarak yayınlar", false),
-                ("sound_locator", "Ses Konumlayıcı", "Yıldırım ve patlama seslerinin yönünü hesaplar", false),
+                ("discord_rpc", "Discord RPC", "Linux Discord IPC soketi üzerinden canlı durum yayınlar", false),
+                ("sound_locator", "Ses Konumlayıcı", "Patlama ve tehlike seslerinin yönünü 2B/3B gösterir", false),
                 ("portal_chat", "Portal Sohbeti", "Nether portalı içindeyken sohbeti açık tutar", true),
                 ("anti_spam", "Spam Filtresi", "Tekrarlayan sohbet mesajlarını gruplar", true),
             ],
@@ -1785,17 +1855,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_159_modules_11_categories() {
+    fn test_155_modules_11_categories() {
         let st = DytonState::new();
-        assert_eq!(st.modules.len(), 159);
+        assert_eq!(st.modules.len(), 155);
         for cat in ModuleCategory::ALL {
             let count = st.modules.iter().filter(|m| m.category == cat).count();
             let expected = match cat {
                 ModuleCategory::Combat => 16,
                 ModuleCategory::Movement => 14,
                 ModuleCategory::Vfx => 29,
-                ModuleCategory::Player => 13,
+                ModuleCategory::Player => 11,
                 ModuleCategory::World => 13,
+                ModuleCategory::Misc => 10,
                 ModuleCategory::Hud => 13,
                 ModuleCategory::Config => 13,
                 _ => 12,

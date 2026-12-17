@@ -337,6 +337,9 @@ pub fn on_explosion_knockback(
     event: &mut ExplosionKnockbackEvent<'_>,
     state: &DytonState,
 ) {
+    if state.is_enabled("sound_locator") {
+        crate::features::render::record_sound_event(event.center, "PATLAMA", state.last_fps_frame_ms);
+    }
     if !state.server_flags.velocity_active {
         return;
     }

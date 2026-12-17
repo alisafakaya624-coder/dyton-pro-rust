@@ -273,8 +273,21 @@ impl Hooks for DytonMod {
                     }
                 }
 
-                // Sync background Linux audio capture thread for AudioReactive VFX
+                // Sync background Linux audio capture thread & Discord IPC Rich Presence
                 features::audio_reactive::sync_enabled(state.is_enabled("audio_reactive"));
+                if state.client_tick_count % 20 == 0 {
+                    let active_cnt = state.modules.iter().filter(|m| m.enabled).count() as u32;
+                    features::discord_rpc::sync_state(
+                        state.is_enabled("discord_rpc"),
+                        active_cnt,
+                        state.modules.len() as u32,
+                    );
+                }
+                if state.is_enabled("fake_player") && state.fake_player_pos.is_none() {
+                    if let Some(lp) = host.local_player() {
+                        state.fake_player_pos = lp.entity().position(host);
+                    }
+                }
 
                 // Track local HP drops for AutoJumpReset + AutoPot + CombatLog telemetry
                 if let Some(lp) = host.local_player() {

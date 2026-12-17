@@ -5461,6 +5461,35 @@ pub fn execute_dy_command(
                 save_disk: true,
             })
         }
+        "macro" => {
+            if !state.is_enabled("macro_engine") {
+                return Some(CommandOutcome::info("[DYTON+] Makro Motoru kapalı. Config sekmesinden açın."));
+            }
+            let seq = parts[1..].join(" ");
+            let mut ran = 0usize;
+            for piece in seq.split(';') {
+                let trimmed = piece.trim();
+                if !trimmed.is_empty() {
+                    let cmd = if trimmed.starts_with("/dy") || trimmed.starts_with(".dy") {
+                        trimmed.to_string()
+                    } else {
+                        format!("/dy {trimmed}")
+                    };
+                    let _ = execute_dy_command(&cmd, player_pos, now_ms, state);
+                    ran += 1;
+                }
+            }
+            Some(CommandOutcome::info(format!("[DYTON+] Makro çalıştırıldı ({ran} komut).")))
+        }
+        "lang" | "dil" => {
+            if !state.is_enabled("i18n_language") {
+                return Some(CommandOutcome::info("[DYTON+] Dil Yöneticisi kapalı."));
+            }
+            let code = parts.get(1).copied().unwrap_or("tr_tr").to_ascii_lowercase();
+            state.active_language = code.clone();
+            state.dirty_config = true;
+            Some(CommandOutcome::info(format!("[DYTON+] Dil ayarlandı: {code}")))
+        }
         "panic" => {
             state.set_enabled("panic_mode", true, now_ms);
             Some(CommandOutcome {
@@ -5510,6 +5539,9 @@ pub fn execute_dy_command(
             }
         }
         "preset" => {
+            if !state.is_enabled("preset_manager") {
+                return Some(CommandOutcome::info("[DYTON+] Preset Yöneticisi kapalı."));
+            }
             let Some(&name) = parts.get(1) else {
                 return Some(CommandOutcome::info(format!(
                     "[DYTON+] Aktif profil: {} | Profiller: {}",
@@ -5657,6 +5689,9 @@ pub fn execute_dy_command(
             }
         }
         "friend" => {
+            if !state.is_enabled("friend_manager") {
+                return Some(CommandOutcome::info("[DYTON+] Dost Listesi kapalı."));
+            }
             let sub = parts.get(1).copied().unwrap_or("list").to_ascii_lowercase();
             match sub.as_str() {
                 "add" => {
@@ -5712,6 +5747,9 @@ pub fn execute_dy_command(
             }
         }
         "bind" => {
+            if !state.is_enabled("keybind_profiles") {
+                return Some(CommandOutcome::info("[DYTON+] Tuş Profilleri kapalı."));
+            }
             let (Some(&mod_id), Some(&key_arg)) = (parts.get(1), parts.get(2)) else {
                 return Some(CommandOutcome::info(
                     "[DYTON+] Kullanım: /dy bind <modül_id> <tuş|none>",
@@ -6314,6 +6352,7 @@ mod tests {
         assert!(st.waypoints.is_empty());
 
         // Friends
+        st.set_enabled("friend_manager", true, 690);
         let o = execute_dy_command(".dy friend add Steve", pos, 700, &mut st).expect("friend add");
         assert!(o.save_disk);
         assert!(st.is_friend("steve"));

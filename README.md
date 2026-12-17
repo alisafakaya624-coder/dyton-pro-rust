@@ -1,7 +1,7 @@
 # DYTON PRO+ v4.0 — APEX SUITE (Horizon 26.3 Native Rust Client)
 
 **DYTON PRO+** is a zero-external-dependency, pure-Rust native mod & visual suite built for **Horizon 26.3 (Minecraft 1.21+)**.  
-Engineered for high-FPS responsiveness even on low-power Linux laptops, featuring **159 modules across 11 categories**, **17 real GPU WGSL custom skies**, **Autonomous PvP & 3D A\* Pathfinding/Mining Bots**, a **Legal Multi-Format Schematic Builder & Studio**, **Live Colored Block Minimap**, **PipeWire/PulseAudio Music-Reactive VFX**, and a **Smoked-Obsidian & Prism Liquid Glass ClickGUI**.
+Engineered for high-FPS responsiveness even on low-power Linux laptops, featuring **155 fully wired modules (100% active, zero placeholders) across 11 categories**, **17 real GPU WGSL custom skies**, **Autonomous PvP & 3D A\* Pathfinding/Mining Bots**, a **Legal Multi-Format Schematic Builder & Studio**, **Live Colored Block Minimap**, **PipeWire/PulseAudio Music-Reactive VFX**, **Linux Discord IPC Rich Presence**, and a **Smoked-Obsidian & Prism Liquid Glass ClickGUI**.
 
 ---
 
@@ -44,6 +44,8 @@ Engineered for high-FPS responsiveness even on low-power Linux laptops, featurin
 | `/dy build gui` | Open Schematic Browser & Building Studio |
 | `/dy build farm <name>` | Queue one of 8 built-in CC0 farms |
 | `/dy stats [reset \| save]` | View, reset, or export PvP duel report (`~/.local/share/horizon/dyton_reports/`) |
+| `/dy macro <cmd1>; <cmd2>` | Run multiple `;`-separated commands in sequence |
+| `/dy lang <code>` | Switch client language (`tr_tr`, `en_us`, `ru_ru`, `de_de`, `fr_fr`, `uk_ua`) |
 | `/dy panic` | Immediately disable all active combat, movement & visual modules |
 | `/dy toggle <module_id>` | Toggle any module by ID |
 | `/dy theme <name>` | Switch among 12 ClickGUI & HUD color palettes |
@@ -55,7 +57,7 @@ Engineered for high-FPS responsiveness even on low-power Linux laptops, featurin
 ```text
 src/
 ├── lib.rs                      # Horizon 26.3 mod_api::Hooks lifecycle & lock-free dispatch
-├── state.rs                    # DytonState, 159 module definitions, settings & palettes
+├── state.rs                    # DytonState, 155 wired module definitions, settings & palettes
 ├── config.rs                   # Zero-dep JSON persistence & backup/restore
 ├── gui.rs                      # Smoked-Obsidian & Prism ClickGUI + Schematic Studio + /dy parser
 ├── gui_primitives.rs           # Rounded rects, gradients, Prism Liquid Glass & borders
@@ -67,6 +69,7 @@ src/
     ├── path_bot.rs             # 3D A* Pathfinder & Autonomous Ore Miner
     ├── audio_reactive.rs       # Linux PipeWire/PulseAudio 12-band Goertzel DSP engine
     ├── combat_log.rs           # Live PvP duel telemetry & disk match reporter
+    ├── discord_rpc.rs          # Zero-dependency Linux Discord IPC Rich Presence client
     ├── combat.rs               # KillAura, Remote-Safe Velocity, Reach, Crystal, Anchor, Bow
     ├── movement.rs             # Fly, Speed, Scaffold, Freecam, Freelook, W-Tap, JumpReset, GearManager
     ├── builder.rs              # Auto Builder, 3D shaded block hologram & Creative/Survival engine

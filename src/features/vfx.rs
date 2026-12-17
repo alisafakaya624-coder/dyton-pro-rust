@@ -1151,7 +1151,8 @@ pub fn on_render_level_stage(
         || state.is_enabled("pearl_catch")
         || state.is_enabled("hand_glow")
         || state.is_enabled("pvp_bot")
-        || state.is_enabled("path_bot");
+        || state.is_enabled("path_bot")
+        || state.is_enabled("fake_player");
     if !any_vfx {
         return;
     }
@@ -1379,6 +1380,27 @@ pub fn on_render_level_stage(
         max_lines,
         max_quads,
     );
+
+    // 8e. 3D Holographic FakePlayer Clone (for visual/ESP testing)
+    if state.is_enabled("fake_player") {
+        if let Some(fp) = state.fake_player_pos {
+            let mn = [fp[0] - 0.3, fp[1], fp[2] - 0.3];
+            let mx = [fp[0] + 0.3, fp[1] + 1.8, fp[2] + 0.3];
+            let col = with_alpha(theme.accent, 0xEE);
+            let fill = with_alpha(theme.accent, 0x42);
+            let c = [
+                [mn[0], mn[1], mn[2]], [mx[0], mn[1], mn[2]], [mx[0], mn[1], mx[2]], [mn[0], mn[1], mx[2]],
+                [mn[0], mx[1], mn[2]], [mx[0], mx[1], mn[2]], [mx[0], mx[1], mx[2]], [mn[0], mx[1], mx[2]],
+            ];
+            for [a, b] in [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]] {
+                push_line(&mut lines, max_lines, c[a], c[b], col, 2.0, WorldDepth::ThroughWalls);
+            }
+            if quads.len() + 2 <= max_quads {
+                quads.push(WorldQuad::new([c[0], c[1], c[5], c[4]], fill, WorldDepth::Tested));
+                quads.push(WorldQuad::new([c[2], c[3], c[7], c[6]], fill, WorldDepth::Tested));
+            }
+        }
+    }
 
     // 6. Realistic Orbit Aura
     if state.is_enabled("orbit_aura") {

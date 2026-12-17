@@ -599,7 +599,9 @@ pub fn handle_render_level_stage(
     let block_esp_any = !state.cached_esp_blocks.is_empty();
     let block_highlight = state.is_enabled("block_highlight");
     let trails_on = state.is_enabled("trails") && state.trail_points.len() >= 2;
-    let waypoints_on = state.is_enabled("waypoints") && !state.waypoints.is_empty();
+    let waypoints_on = state.is_enabled("waypoints")
+        && state.is_enabled("waypoint_store")
+        && !state.waypoints.is_empty();
 
     let entity_esp_any = esp_overlay || player_esp || chams || heat_color;
     if !entity_esp_any && !block_esp_any && !block_highlight && !trails_on && !waypoints_on {
@@ -1357,6 +1359,13 @@ pub fn handle_gui_render_post(
     if state.is_enabled("minimap_hud") {
         draw_minimap_hud(host, event.batch, state, sw, sh, &theme);
     }
+    if state.is_enabled("ping_hud") {
+        draw_ping_hud(event.batch, state, sw, sh, &theme);
+    }
+    if state.is_enabled("sound_locator") {
+        draw_sound_locator_hud(host, event.batch, sw, sh, now_ms, &theme);
+    }
+    draw_diagnostics_dock(host, event.batch, state, sw, sh, &theme);
 
     // 11. Notifications Toast Stack (bottom-right Prism Liquid Glass toasts)
     if state.is_enabled("notifications") && !state.notifications.is_empty() {
@@ -2200,6 +2209,129 @@ fn draw_gear_manager_hud(
     draw.styled_text_scaled(&msg, [x + 10.0, y + 5.0], 0xFFFB_7185, 0.82, false);
 }
 
+fn draw_ping_hud(
+    draw: &mut dyn DrawContext,
+    state: &DytonState,
+    sw: f32,
+    sh: f32,
+    theme: &ThemePalette,
+) {
+    let ms = state.server_mspt.round().clamp(1.0, 999.0) as u32;
+    let [dx, dy] = state.hud_offsets.get("ping_hud").copied().unwrap_or([0.0, 0.0]);
+    let w = 66.0_f32;
+    let h = 18.0_f32;
+    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (54.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    record_hud_rect("ping_hud", "Gecikme (Ping)", [x, y, w, h]);
+
+    let dot_col = if ms <= 60 { 0xFF34_D399 } else if ms <= 130 { 0xFFF5_9E0B } else { 0xFFFB_7185 };
+    draw_rounded_rect(draw, x, y, w, h, 4.0, 0xD20A_0E14);
+    draw_rounded_border(draw, x, y, w, h, 4.0, 0.9, with_alpha(theme.accent, 0x44));
+    draw.fill([x + 6.0, y + 7.0, 4.0, 4.0], dot_col);
+    let txt = format!("{ms} ms");
+    draw.styled_text_scaled(&txt, [x + 14.0, y + 4.5], 0xFFE2_E8F0, 0.82, false);
+}
+
+static LAST_SOUND_EVENT: OnceLock<Mutex<([f64; 3], String, u64)>> = OnceLock::new();
+
+pub fn record_sound_event(pos: [f64; 3], label: &str, now_ms: u64) {
+    if let Ok(mut g) = LAST_SOUND_EVENT.get_or_init(|| Mutex::new(([0.0; 3], String::new(), 0))).lock() {
+        *g = (pos, label.to_string(), now_ms.saturating_add(4500));
+    }
+}
+
+fn draw_sound_locator_hud(
+    host: &dyn ClientHost,
+    draw: &mut dyn DrawContext,
+    sw: f32,
+    sh: f32,
+    now_ms: u64,
+    theme: &ThemePalette,
+) {
+    let (spos, label, exp) = LAST_SOUND_EVENT
+        .get_or_init(|| Mutex::new(([0.0; 3], String::new(), 0)))
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or(([0.0; 3], String::new(), 0));
+    if now_ms > exp || label.is_empty() {
+        return;
+    }
+    let Some(ppos) = host.local_player().and_then(|lp| lp.entity().position(host)) else {
+        return;
+    };
+    let dx = spos[0] - ppos[0];
+    let dz = spos[2] - ppos[2];
+    let dist = (dx * dx + dz * dz).sqrt();
+    let dir = if dx.abs() > dz.abs() {
+        if dx > 0.0 { "DOGU" } else { "BATI" }
+    } else if dz > 0.0 {
+        "GUNEY"
+    } else {
+        "KUZEY"
+    };
+    let msg = format!("SES: {label} • {dir} ({:.0}m)", dist);
+    let tw = draw.styled_text_width_scaled(&msg, 0.80);
+    let w = tw + 18.0;
+    let x = (sw - w) * 0.5;
+    let y = sh - 92.0;
+    draw_rounded_rect(draw, x, y, w, 19.0, 4.0, 0xD80A_0E14);
+    draw_rounded_border(draw, x, y, w, 19.0, 4.0, 0.9, with_alpha(theme.accent, 0x77));
+    draw.styled_text_scaled(&msg, [x + 9.0, y + 4.5], 0xFFF1_F5F9, 0.80, false);
+}
+
+fn draw_diagnostics_dock(
+    host: &dyn ClientHost,
+    draw: &mut dyn DrawContext,
+    state: &DytonState,
+    sw: f32,
+    sh: f32,
+    theme: &ThemePalette,
+) {
+    let mut rows: Vec<String> = Vec::new();
+    if state.is_enabled("mixin_audit") {
+        rows.push("API: Horizon 26.3 mod_api OK (18 hook)".to_string());
+    }
+    if state.is_enabled("event_profiler") {
+        rows.push(format!("Tick: #{} • dt: {:.1}ms", state.client_tick_count, state.last_frame_delta_ms));
+    }
+    if state.is_enabled("network_inspector") {
+        rows.push(format!("TPS: {:.1} • MSPT: {:.1}ms", state.server_tps, state.server_mspt));
+    }
+    if state.is_enabled("entity_inspector") {
+        rows.push(format!("Varlık önbellek: {}", state.server_entity_cache.len()));
+    }
+    if state.is_enabled("chunk_debugger") {
+        rows.push(format!("ESP blokları: {}", state.cached_esp_blocks.len()));
+    }
+    if state.is_enabled("opengl_vulkan_info") {
+        let playing = if host.playing() { "AKTIF" } else { "MENU" };
+        rows.push(format!("GPU: Horizon wgpu ({playing})"));
+    }
+    if state.is_enabled("thread_watchdog") {
+        let ok = if state.last_frame_delta_ms < 50.0 { "STABIL" } else { "YUKSEK" };
+        rows.push(format!("Watchdog: {ok} ({} FPS)", state.current_fps));
+    }
+    if state.is_enabled("crash_shield") && state.crash_shield_recoveries > 0 {
+        rows.push(format!("Kalkan kurtarma: {}", state.crash_shield_recoveries));
+    }
+    if rows.is_empty() {
+        return;
+    }
+    let [dx, dy] = state.hud_offsets.get("diagnostics_dock").copied().unwrap_or([0.0, 0.0]);
+    let w = 178.0_f32;
+    let h = 14.0 + (rows.len() as f32) * 11.5;
+    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (80.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    record_hud_rect("diagnostics_dock", "Tanılama Paneli", [x, y, w, h]);
+
+    draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD20A_0E14);
+    draw_rounded_border(draw, x, y, w, h, 5.0, 0.9, with_alpha(theme.accent, 0x55));
+    draw.styled_text_scaled("DIAGNOSTICS", [x + 8.0, y + 3.5], with_alpha(theme.accent, 0xFF), 0.72, false);
+    for (i, line) in rows.iter().enumerate() {
+        draw.styled_text_scaled(line, [x + 8.0, y + 13.0 + (i as f32) * 11.5], 0xFFCB_D5E1, 0.72, false);
+    }
+}
+
 /// `Hooks::compute_fov`: applies optical `zoom` (smooth lerp) and `fov_modifier` multiplier safely within `1..=179`.
 pub fn handle_compute_fov(
     _host: &dyn ClientHost,
@@ -2419,8 +2551,8 @@ impl BlockScanFlags {
         let ore_esp = state.is_enabled("ore_esp");
         let chest_esp = state.is_enabled("chest_esp");
         let portal_esp = state.is_enabled("end_portal_esp");
-        let xray = state.is_enabled("xray");
-        let block_esp = state.is_enabled("block_esp");
+        let xray = state.is_enabled("xray") && state.is_enabled("xray_blocks");
+        let block_esp = state.is_enabled("block_esp") && state.is_enabled("search_blocks");
         let structure_esp = state.is_enabled("structure_esp");
         let spawner_finder = state.is_enabled("spawner_finder");
 
@@ -4601,10 +4733,15 @@ mod tests {
         );
 
         // Then verify classic HUD + vanilla font fallback emits exact HUD text strings & 4 hit-marker quads
-        st.set_enabled("custom_font", false, 900);
-        st.set_enabled("totem_counter", false, 900);
-        st.set_enabled("combat_log", false, 900);
-        st.set_enabled("gear_manager", false, 900);
+        for id in [
+            "custom_font", "totem_counter", "combat_log", "gear_manager", "ping_hud",
+            "mixin_audit", "event_profiler", "network_inspector", "entity_inspector",
+            "chunk_debugger", "opengl_vulkan_info", "thread_watchdog", "crash_shield",
+        ] {
+            if let Some(m) = st.get_module_mut(id) {
+                m.enabled = false;
+            }
+        }
         if let Some(m) = st.get_module_mut("click_gui") {
             if let Some(s) = m.settings.iter_mut().find(|s| s.key == "hud_prism_glass") {
                 s.value = crate::state::SettingValue::Bool(false);

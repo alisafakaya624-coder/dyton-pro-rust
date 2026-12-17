@@ -1194,6 +1194,7 @@ pub struct ServerTickInput {
     pub move_state: crate::state::MoveState,
     pub auto_tool_enabled: bool,
     pub auto_armor_enabled: bool,
+    pub inv_cleaner_enabled: bool,
     pub nuker_enabled: bool,
     pub nuker_radius: i32,
     pub auto_farm_enabled: bool,
@@ -1216,6 +1217,7 @@ impl ServerTickInput {
             auto_tool_enabled: state.is_enabled("auto_tool"),
             auto_armor_enabled: state.is_enabled("auto_armor")
                 || (state.is_enabled("gear_manager") && state.get_bool("gear_manager", "auto_swap_backup", true)),
+            inv_cleaner_enabled: state.is_enabled("inv_cleaner"),
             nuker_enabled: state.is_enabled("nuker"),
             nuker_radius: state.get_int("nuker", "radius", 3).clamp(1, 5) as i32,
             auto_farm_enabled: state.is_enabled("auto_farm"),
@@ -1518,6 +1520,9 @@ pub fn on_server_tick_unlocked(
         // --- AutoArmor (equips highest-tier armor from inventory every 10 ticks) ---
         if input.auto_armor_enabled && tick % 10 == 0 {
             tick_auto_armor_server(host, player);
+        }
+        if input.inv_cleaner_enabled && tick % 20 == 0 {
+            tick_inv_cleaner_server(host, player);
         }
 
         // --- Nuker / AutoFarm / LawnMower ---
@@ -2002,6 +2007,44 @@ fn armor_slot_and_tier(item_id: &str) -> Option<(EquipmentSlot, u8)> {
         0
     };
     Some((slot, tier))
+}
+
+fn tick_inv_cleaner_server(host: &mut dyn ServerHost, player: PlayerRef) {
+    let Some(slots) = player.inventory_slots(host) else {
+        return;
+    };
+    let mut cleared = 0usize;
+    for (slot_idx, stack) in slots {
+        // Only clean main inventory (9..36), never touch hotbar (0..9) or armor/offhand.
+        if !(9..36).contains(&slot_idx) || stack.count() == 0 {
+            continue;
+        }
+        let id = stack.item().id(host).to_ascii_lowercase();
+        let is_junk = matches!(
+            id.as_str(),
+            "minecraft:dirt"
+                | "minecraft:coarse_dirt"
+                | "minecraft:gravel"
+                | "minecraft:rotten_flesh"
+                | "minecraft:spider_eye"
+                | "minecraft:poisonous_potato"
+                | "minecraft:wheat_seeds"
+                | "minecraft:beetroot_seeds"
+                | "minecraft:kelp"
+                | "minecraft:tuff"
+                | "minecraft:andesite"
+                | "minecraft:diorite"
+                | "minecraft:granite"
+                | "minecraft:cobbled_deepslate"
+        );
+        if is_junk {
+            let _ = player.set_inventory_slot(host, slot_idx, None);
+            cleared += 1;
+            if cleared >= 2 {
+                break;
+            }
+        }
+    }
 }
 
 fn tick_auto_armor_server(host: &mut dyn ServerHost, player: PlayerRef) {
