@@ -38,6 +38,8 @@ Engineered for high-FPS responsiveness even on low-power laptops, featuring **20
 | `/dy pvp start \| stop \| status` | Start / stop Autonomous PvP Bot |
 | `/dy pvp mode <legit\|aggressive\|crystal\|tank>` | Switch PvP Bot combat profile |
 | `/dy pvp target <name\|auto>` | Lock PvP Bot onto a specific player or reset to auto |
+| `/dy legit` | Apply balanced, natural, non-exaggerated legit defaults (JumpReset, W-Tap, KeepSprint, smooth aim) |
+| `/dy profile` | Cycle between `default`, `legit`, `pvp`, and `builder` profiles |
 | `/dy rec start \| stop \| play \| clear` | Record & race your 3D Ghost Replay clone |
 | `/dy cam add \| play \| stop \| clear` | Build & fly a smooth Catmull-Rom cinematic camera path |
 | `/dy do <phrase>` | Natural-language command chain (e.g. `/dy do pvp ac elmas kaz`) |

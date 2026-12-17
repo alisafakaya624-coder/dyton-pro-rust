@@ -2516,6 +2516,13 @@ pub fn handle_compute_fog_color(
         CACHED_FOG_G.store(rgb[1].to_bits(), Ordering::Relaxed);
         CACHED_FOG_B.store(rgb[2].to_bits(), Ordering::Relaxed);
         CACHED_FOG_ACTIVE.store(true, Ordering::Relaxed);
+    } else if state.is_enabled("rain_glow") {
+        let rgb = [0.14_f32, 0.24_f32, 0.38_f32];
+        *event.rgb = rgb;
+        CACHED_FOG_R.store(rgb[0].to_bits(), Ordering::Relaxed);
+        CACHED_FOG_G.store(rgb[1].to_bits(), Ordering::Relaxed);
+        CACHED_FOG_B.store(rgb[2].to_bits(), Ordering::Relaxed);
+        CACHED_FOG_ACTIVE.store(true, Ordering::Relaxed);
     } else {
         CACHED_FOG_ACTIVE.store(false, Ordering::Relaxed);
     }
@@ -2625,8 +2632,8 @@ impl BlockScanFlags {
         let ore_esp = state.is_enabled("ore_esp");
         let chest_esp = state.is_enabled("chest_esp");
         let portal_esp = state.is_enabled("end_portal_esp");
-        let xray = state.is_enabled("xray") && state.is_enabled("xray_blocks");
-        let block_esp = state.is_enabled("block_esp") && state.is_enabled("search_blocks");
+        let xray = (state.is_enabled("xray") && state.is_enabled("xray_blocks")) || state.is_enabled("search_esp");
+        let block_esp = (state.is_enabled("block_esp") && state.is_enabled("search_blocks")) || state.is_enabled("search_esp");
         let structure_esp = state.is_enabled("structure_esp");
         let spawner_finder = state.is_enabled("spawner_finder");
 

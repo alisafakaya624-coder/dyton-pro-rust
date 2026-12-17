@@ -340,7 +340,7 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
     let now = host.millis();
     let tick = state.client_tick_count;
 
-    let profile = state.get_str("pvp_bot", "profile", "aggressive").to_string();
+    let profile = state.get_str("pvp_bot", "profile", "legit").to_string();
     let acquire_range = state.get_float("pvp_bot", "acquire_range", 24.0).clamp(6.0, 48.0);
     let combat_range = state.get_float("pvp_bot", "combat_range", 2.9).clamp(2.0, 4.5);
     let heal_hp = state.get_float("pvp_bot", "heal_hp", 9.0) as f32;
@@ -530,9 +530,9 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
         .or_else(|| self_ent.rotation(host))
         .unwrap_or([want_yaw, want_pitch]);
     let rot_smooth = match profile.as_str() {
-        "legit" => 0.32,
-        "tank" => 0.42,
-        _ => 0.62,
+        "legit" => 0.24,
+        "tank" => 0.34,
+        _ => 0.48,
     };
     let new_yaw = wrap_degrees(lerp_angle(cur_yaw, want_yaw, rot_smooth));
     let new_pitch = (cur_pitch + (want_pitch - cur_pitch) * rot_smooth).clamp(-89.0, 89.0);
@@ -570,8 +570,9 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
     let right_x = fwd_z;
     let right_z = -fwd_x;
 
-    // Flip strafe direction periodically or if side tile is solid/hazard
-    let mut flip_now = tick.saturating_sub(strafe_flip_tick) >= 34;
+    // Flip strafe direction with natural varied cadence (26..44 ticks) or if side tile is solid/hazard
+    let flip_interval = 26 + ((now / 137) % 19);
+    let mut flip_now = tick.saturating_sub(strafe_flip_tick) >= flip_interval;
     let side_probe = [
         (self_pos[0] + right_x * (strafe_dir as f64) * 1.15).floor() as i32,
         self_pos[1].floor() as i32,

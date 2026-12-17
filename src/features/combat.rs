@@ -573,18 +573,21 @@ fn tick_kill_aura(
 
     record_target_snapshot(&best, now, state);
 
-    // Lock client targeting & pending attack target (enable hit_through_walls for clean aura hits).
-    set_targeting_entity(host, Some(best.entity), true);
+    // Lock client targeting cleanly (no hit-through-walls for legit server-safe hits).
+    set_targeting_entity(host, Some(best.entity), false);
     if let Ok(mut rt) = runtime().lock() {
         rt.pending_target = Some(best.entity);
     }
 
     if rotate {
         let (ty, tp) = Vec3d::look_angles_to(eye, best.aim_point);
+        // Subtle deterministic micro-jitter + smooth human-like turn curve when smooth_rot is on.
+        let jitter_y = (((now % 97) as f32) / 97.0 - 0.5) * 1.1;
+        let jitter_p = (((now % 53) as f32) / 53.0 - 0.5) * 0.6;
         let (ny, np) = if smooth_rot {
             (
-                lerp_angle(cam_yaw, ty, 0.45),
-                (cam_pitch + (tp - cam_pitch) * 0.45).clamp(-90.0, 90.0),
+                lerp_angle(cam_yaw, ty + jitter_y, 0.24),
+                (cam_pitch + (tp + jitter_p - cam_pitch) * 0.24).clamp(-89.0, 89.0),
             )
         } else {
             (ty, tp)
@@ -2215,7 +2218,14 @@ mod tests {
         let mut st = DytonState::new();
         st.local_player_entity_id = Some(42);
         st.set_enabled("velocity", true, 100);
-        // Default horizontal is 0.0 -> full cancel.
+        if let Some(m) = st.get_module_mut("velocity") {
+            if let Some(s) = m.settings.iter_mut().find(|s| s.key == "horizontal") {
+                if let crate::state::SettingValue::Float { value, .. } = &mut s.value {
+                    *value = 0.0;
+                }
+            }
+        }
+        st.sync_server_flags();
 
         let src = HurtSource {
             kind: "minecraft:player_attack",

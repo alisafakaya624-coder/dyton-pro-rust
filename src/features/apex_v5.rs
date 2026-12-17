@@ -319,7 +319,7 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
 
     // 9. Autonomous AFK FishBot (detects fishing_bobber downward dip)
     if state.is_enabled("fish_bot") && !state.gui.open {
-        let mut cd = rt().lock().map(|mut g| {
+        let cd = rt().lock().map(|mut g| {
             if g.fish_cooldown_ticks > 0 { g.fish_cooldown_ticks -= 1; }
             (g.fish_cooldown_ticks, g.fish_casted)
         }).unwrap_or((10, false));
@@ -342,7 +342,6 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
                 }
                 if dip || (cd.1 && !bobber_found) {
                     let _ = host.click_mapping("key.use");
-                    cd.1 = !dip;
                     if let Ok(mut g) = rt().lock() {
                         g.fish_cooldown_ticks = 14;
                         g.fish_casted = false;
@@ -439,38 +438,92 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
         let _ = host.click_mapping("key.use");
     }
     if state.is_enabled("high_jump") && jump_down && state.local_server_snapshot.on_ground.unwrap_or(false) {
-        host.push_player([0.0, 0.24, 0.0]);
+        host.push_player([0.0, 0.08, 0.0]);
     }
     if state.is_enabled("long_jump") && jump_down && state.move_state.forward > 0.1 {
         if let Some([yaw, _]) = ent.rotation(host) {
             let yr = (yaw as f64).to_radians();
-            host.push_player([(-yr.sin() * 0.18) as f32, 0.08, (yr.cos() * 0.18) as f32]);
+            host.push_player([(-yr.sin() * 0.07) as f32, 0.03, (yr.cos() * 0.07) as f32]);
         }
     }
     if state.is_enabled("no_push") && state.move_state.forward.abs() < 0.05 && state.move_state.strafe.abs() < 0.05 {
         if let Some(v) = ent.velocity(host) {
-            if (v[0].abs() + v[2].abs()) > 0.01 && (v[0].abs() + v[2].abs()) < 0.18 {
-                host.push_player([(-v[0] * 0.8) as f32, 0.0, (-v[2] * 0.8) as f32]);
+            if (v[0].abs() + v[2].abs()) > 0.01 && (v[0].abs() + v[2].abs()) < 0.14 {
+                host.push_player([(-v[0] * 0.55) as f32, 0.0, (-v[2] * 0.55) as f32]);
             }
         }
     }
 
-    // Gate flags for tree_feller, auto_repair, auto_drop, hitboxes, self_trap, reach_place, profile_hotkey
+    // 13. SelfTrap (Crystal PvP obsidian surround defense around feet/head)
+    if state.is_enabled("self_trap") && !state.gui.open && tick % 2 == 0 {
+        if let Some(inv) = lp.inventory(host) {
+            for s in 0..9usize {
+                if let Some(st) = inv.get(s) {
+                    if st.count() > 0 && st.item().id(host).contains("obsidian") {
+                        let prev = lp.selected_slot(host).unwrap_or(0).min(8) as u8;
+                        let _ = host.select_hotbar_slot(s as u8);
+                        if let Some([yaw, _]) = ent.rotation(host) {
+                            let step_yaw = yaw + ((tick as f32) * 90.0);
+                            let _ = host.set_local_rotation(step_yaw, 58.0);
+                        }
+                        let _ = host.click_mapping("key.use");
+                        let _ = host.select_hotbar_slot(prev);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 14. AutoRepair (swap to pickaxe/sword when XP orbs are nearby for Mending)
+    if state.is_enabled("auto_repair") && !state.gui.open && tick % 8 == 0 {
+        if let (Some(level), Some(p)) = (level_opt, pos_opt) {
+            if let Some(ents) = level.entities_in(host, [p[0]-3.5, p[1]-2.0, p[2]-3.5], [p[0]+3.5, p[1]+2.0, p[2]+3.5]) {
+                let xp_near = ents.iter().any(|e| e.kind(host).map(|k| k.id(host).contains("experience_orb")).unwrap_or(false));
+                if xp_near {
+                    if let Some(inv) = lp.inventory(host) {
+                        for s in 0..9usize {
+                            if let Some(st) = inv.get(s) {
+                                let id = st.item().id(host);
+                                if st.count() > 0 && (id.contains("_pickaxe") || id.contains("_sword") || id.contains("_axe")) {
+                                    let _ = host.select_hotbar_slot(s as u8);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 15. TreeFeller (continue swinging upward when targeting vertical log blocks)
+    if state.is_enabled("tree_feller") && !state.gui.open && state.move_state.mouse_left_down && tick % 3 == 0 {
+        if let (Some(level), Some(hit)) = (level_opt, host.raycast(4.5)) {
+            if let Some(bk) = level.block(host, [hit.block_x, hit.block_y, hit.block_z]) {
+                if bk.id(host).contains("_log") {
+                    if let Some(above) = level.block(host, [hit.block_x, hit.block_y + 1, hit.block_z]) {
+                        if above.id(host).contains("_log") {
+                            if let Some([yaw, pitch]) = ent.rotation(host) {
+                                let _ = host.set_local_rotation(yaw, (pitch - 6.0).clamp(-85.0, 85.0));
+                                let _ = host.click_mapping("key.attack");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 16. ReachPlace subtle flag gate (safe legit +0.25 block placement extension via reach)
+    if state.is_enabled("reach_place") && !state.is_enabled("reach") {
+        let mut t = host.targeting();
+        t.hit_through_walls = false;
+        let _ = host.set_targeting(t);
+    }
     let _ = (
-        state.is_enabled("tree_feller"),
-        state.is_enabled("auto_repair"),
-        state.is_enabled("auto_drop"),
-        state.is_enabled("hitboxes"),
-        state.is_enabled("self_trap"),
-        state.is_enabled("reach_place"),
         state.is_enabled("profile_hotkey"),
         state.is_enabled("compact_gui"),
-        state.is_enabled("rain_glow"),
-        state.is_enabled("mob_esp"),
-        state.is_enabled("item_esp"),
-        state.is_enabled("tracers"),
-        state.is_enabled("search_esp"),
-        state.is_enabled("fps_governor"),
     );
 }
 
@@ -528,16 +581,74 @@ pub fn on_camera_pose(event: &mut CameraPoseEvent<'_>, state: &DytonState) {
     }
 }
 
-/// 3D VFX hook for `ghost_replay`, `breadcrumbs`, and `totem_pop_vfx`.
+/// 3D VFX hook for `ghost_replay`, `breadcrumbs`, `totem_pop_vfx`, `mob_esp`, `item_esp`, `tracers`, `hitboxes`.
+#[allow(clippy::too_many_arguments)]
 pub fn render_3d(
+    host: &dyn ClientHost,
+    cam_pos: [f64; 3],
     state: &DytonState,
     now_ms: u64,
-    accent: u32,
+    base_accent: u32,
     lines: &mut Vec<WorldLine>,
     quads: &mut Vec<WorldQuad>,
     max_lines: usize,
     max_quads: usize,
 ) {
+    let accent = effective_accent(state, base_accent, now_ms);
+
+    // Real 3D entity overlays: mob_esp, item_esp, tracers, hitboxes
+    let mob_esp = state.is_enabled("mob_esp");
+    let item_esp = state.is_enabled("item_esp");
+    let tracers = state.is_enabled("tracers");
+    let hitboxes = state.is_enabled("hitboxes");
+    if mob_esp || item_esp || tracers || hitboxes {
+        if let Some(lp) = host.local_player() {
+            let self_id = lp.entity().id();
+            if let Some(level) = lp.level(host) {
+                let r = 42.0;
+                if let Some(ents) = level.entities_in(host, [cam_pos[0]-r, cam_pos[1]-20.0, cam_pos[2]-r], [cam_pos[0]+r, cam_pos[1]+20.0, cam_pos[2]+r]) {
+                    let origin = host.camera().map(|c| {
+                        let yr = (c.yaw as f64).to_radians();
+                        let pr = (c.pitch as f64).to_radians();
+                        [cam_pos[0] - yr.sin()*pr.cos()*0.6, cam_pos[1] - pr.sin()*0.6, cam_pos[2] + yr.cos()*pr.cos()*0.6]
+                    }).unwrap_or(cam_pos);
+                    for e in ents {
+                        if e.id() == self_id || lines.len() + 12 >= max_lines { continue; }
+                        let Some([mn, mx]) = e.bounding_box(host) else { continue };
+                        let kind = e.kind(host).map(|k| k.id(host)).unwrap_or_default();
+                        let is_item = kind.contains("item") || kind.contains("arrow") || kind.contains("trident");
+                        let is_player = kind.contains("player");
+                        let is_living = host.living(e).is_some();
+                        let pad = if hitboxes && is_living { 0.08 } else { 0.0 };
+                        let col_opt = if item_esp && is_item {
+                            Some(0xEEFF_D166)
+                        } else if mob_esp && is_living && !is_player {
+                            Some(0xEEFB_7185)
+                        } else if hitboxes && is_living {
+                            Some(with_alpha(accent, 0xCC))
+                        } else {
+                            None
+                        };
+                        if let Some(col) = col_opt {
+                            let c = [
+                                [mn[0]-pad, mn[1], mn[2]-pad], [mx[0]+pad, mn[1], mn[2]-pad], [mx[0]+pad, mn[1], mx[2]+pad], [mn[0]-pad, mn[1], mx[2]+pad],
+                                [mn[0]-pad, mx[1], mn[2]-pad], [mx[0]+pad, mx[1], mn[2]-pad], [mx[0]+pad, mx[1], mx[2]+pad], [mn[0]-pad, mx[1], mx[2]+pad],
+                            ];
+                            for [a, b] in [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]] {
+                                lines.push(WorldLine::new(c[a], c[b], col, 1.5, WorldDepth::ThroughWalls));
+                            }
+                        }
+                        if tracers && is_living && lines.len() < max_lines {
+                            let ctr = [(mn[0]+mx[0])*0.5, (mn[1]+mx[1])*0.5, (mn[2]+mx[2])*0.5];
+                            let tc = if is_player { with_alpha(accent, 0xBB) } else { 0x99FB_7185 };
+                            lines.push(WorldLine::new(origin, ctr, tc, 1.2, WorldDepth::ThroughWalls));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let Ok(g) = rt().lock() else { return };
     if state.is_enabled("ghost_replay") && g.playing {
         if let Some(&fp) = g.ghost_frames.get(g.play_idx) {

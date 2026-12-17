@@ -1155,7 +1155,11 @@ pub fn on_render_level_stage(
         || state.is_enabled("fake_player")
         || state.is_enabled("ghost_replay")
         || state.is_enabled("breadcrumbs")
-        || state.is_enabled("totem_pop_vfx");
+        || state.is_enabled("totem_pop_vfx")
+        || state.is_enabled("mob_esp")
+        || state.is_enabled("item_esp")
+        || state.is_enabled("tracers")
+        || state.is_enabled("hitboxes");
     if !any_vfx {
         return;
     }
@@ -1405,8 +1409,8 @@ pub fn on_render_level_stage(
         }
     }
 
-    // 8f. DYTON v5.0 3D VFX (Ghost Replay, Breadcrumbs, Totem Pop Shockwaves)
-    crate::features::apex_v5::render_3d(state, now, theme.accent, &mut lines, &mut quads, max_lines, max_quads);
+    // 8f. DYTON v5.0 3D VFX (Ghost Replay, Breadcrumbs, Totem Pop, Mob/Item ESP, Tracers, Hitboxes)
+    crate::features::apex_v5::render_3d(host, cam_pos, state, now, theme.accent, &mut lines, &mut quads, max_lines, max_quads);
 
     // 6. Realistic Orbit Aura
     if state.is_enabled("orbit_aura") {

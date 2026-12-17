@@ -5434,6 +5434,38 @@ pub fn execute_dy_command(
                 })
             }
         }
+        "legit" => {
+            for off in ["fly", "speed", "high_jump", "long_jump", "air_jump", "kill_aura", "crystal_aura", "anchor_aura", "nuker"] {
+                state.set_enabled(off, false, now_ms);
+            }
+            for on in ["sprint", "keep_sprint", "w_tap", "auto_jump_reset", "aim_assist", "velocity", "combat_log"] {
+                state.set_enabled(on, true, now_ms);
+            }
+            if let Some(m) = state.get_module_mut("velocity") {
+                if let Some(s) = m.settings.iter_mut().find(|s| s.key == "mode") {
+                    s.value.set_enum("jump_reset");
+                }
+            }
+            if let Some(m) = state.get_module_mut("pvp_bot") {
+                if let Some(s) = m.settings.iter_mut().find(|s| s.key == "profile") {
+                    s.value.set_enum("legit");
+                }
+            }
+            Some(CommandOutcome {
+                message: "[DYTON+] LEGIT Profili aktif (abartısız, doğal dönüş, JumpReset, W-Tap, KeepSprint).".to_string(),
+                open_gui: false,
+                close_gui: false,
+                save_disk: true,
+            })
+        }
+        "profile" => {
+            let order = ["default", "legit", "pvp", "builder"];
+            let cur_idx = order.iter().position(|&p| p == state.active_preset).unwrap_or(0);
+            let next = order[(cur_idx + 1) % order.len()];
+            state.active_preset = next.to_string();
+            state.dirty_config = true;
+            Some(CommandOutcome::info(format!("[DYTON+] Aktif profil: {next}")))
+        }
         "rec" | "replay" => {
             let msg = crate::features::apex_v5::command_rec(&parts[1..], state, now_ms);
             Some(CommandOutcome::info(format!("[DYTON+] {msg}")))

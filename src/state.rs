@@ -1522,30 +1522,30 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
 fn default_settings_for(id: &str) -> Vec<SettingDef> {
     match id {
         "kill_aura" => vec![
-            SettingDef::float_opt("range", "Menzil", "Saldırı mesafesi (blok)", 4.2, 2.5, 6.0, 0.25),
-            SettingDef::int_opt("cooldown_ms", "Bekleme (ms)", "Vuruş aralığı", 550, 100, 1200, 50),
+            SettingDef::float_opt("range", "Menzil", "Saldırı mesafesi (blok)", 3.25, 2.5, 6.0, 0.1),
+            SettingDef::int_opt("cooldown_ms", "Bekleme (ms)", "Vuruş aralığı", 590, 250, 1200, 25),
             SettingDef::bool_opt("rotate", "Rotasyon", "Hedefe otomatik bakış", true),
-            SettingDef::bool_opt("smooth_rot", "Yumuşak Dönüş", "Bakışı kademeli çevir", false),
+            SettingDef::bool_opt("smooth_rot", "Yumuşak Dönüş", "Bakışı doğal hızda çevir", true),
             SettingDef::bool_opt("target_mobs", "Moblar", "Düşman moblara saldır", true),
             SettingDef::bool_opt("target_players", "Oyuncular", "Oyunculara saldır", true),
         ],
         "aim_assist" => vec![
-            SettingDef::float_opt("range", "Menzil", "Hedef tarama mesafesi", 5.5, 2.5, 10.0, 0.5),
-            SettingDef::float_opt("fov", "FOV Açısı", "Maksimum hedef sapma açısı", 75.0, 15.0, 180.0, 5.0),
-            SettingDef::float_opt("speed", "Hız", "Yumuşak hizalama faktörü", 0.28, 0.05, 1.0, 0.05),
+            SettingDef::float_opt("range", "Menzil", "Hedef tarama mesafesi", 4.5, 2.5, 8.0, 0.25),
+            SettingDef::float_opt("fov", "FOV Açısı", "Maksimum hedef sapma açısı", 60.0, 15.0, 140.0, 5.0),
+            SettingDef::float_opt("speed", "Hız", "Yumuşak hizalama faktörü", 0.18, 0.04, 0.85, 0.02),
             SettingDef::bool_opt("target_mobs", "Moblar", "Moblara da hizala", true),
         ],
         "trigger_bot" => vec![
-            SettingDef::int_opt("cooldown_ms", "Bekleme (ms)", "Saldırı aralığı", 550, 100, 1200, 50),
+            SettingDef::int_opt("cooldown_ms", "Bekleme (ms)", "Saldırı aralığı", 580, 250, 1200, 25),
             SettingDef::bool_opt("only_charged", "Tam Şarj", "Sadece saldırı çubuğu doluyken vur", true),
         ],
         "velocity" => vec![
-            SettingDef::enum_opt("mode", "Kip", "hybrid: Telafi + JumpReset | cancel: Anında telafi | jump_reset: Sunucu güvenli zıplama", "hybrid", &["hybrid", "cancel", "jump_reset"]),
-            SettingDef::float_opt("horizontal", "Yatay Çarpan", "Yatay geri tepme oranı", 0.0, 0.0, 1.0, 0.1),
-            SettingDef::float_opt("vertical", "Dikey Çarpan", "Dikey geri tepme oranı", 0.0, 0.0, 1.0, 0.1),
+            SettingDef::enum_opt("mode", "Kip", "jump_reset: Doğal zıplama | hybrid: Telafi + JumpReset | cancel: Anında telafi", "jump_reset", &["jump_reset", "hybrid", "cancel"]),
+            SettingDef::float_opt("horizontal", "Yatay Çarpan", "Yatay geri tepme oranı", 0.8, 0.0, 1.0, 0.05),
+            SettingDef::float_opt("vertical", "Dikey Çarpan", "Dikey geri tepme oranı", 0.9, 0.0, 1.0, 0.05),
         ],
         "reach" => vec![
-            SettingDef::float_opt("distance", "Uzanma", "Etkileşim menzili (blok)", 4.5, 3.0, 6.5, 0.25),
+            SettingDef::float_opt("distance", "Uzanma", "Etkileşim menzili (blok)", 3.25, 3.0, 6.0, 0.1),
         ],
         "auto_build" => vec![
             SettingDef::int_opt("blocks_per_tick", "İnşa Hızı", "Tick başına yerleştirilecek blok sayısı", 6, 1, 32, 1),
@@ -1568,7 +1568,7 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             SettingDef::enum_opt("mode", "Kip", "Uçuş motoru kipi", "both", &["both", "abilities", "velocity"]),
         ],
         "speed" => vec![
-            SettingDef::float_opt("speed", "Hareket Hızı", "W/A/S/D yönlü hız", 0.36, 0.15, 1.20, 0.05),
+            SettingDef::float_opt("speed", "Hareket Hızı", "W/A/S/D yönlü hız", 0.29, 0.15, 0.65, 0.02),
             SettingDef::bool_opt("auto_jump", "Otomatik Zıplama", "Zeminde zıplayarak hızlan", false),
         ],
         "step" => vec![
@@ -1847,9 +1847,9 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             SettingDef::bool_opt("inspect_badge", "İnceleme Rozeti", "Sağ altta şık silah inceleme kartı gösterir", true),
         ],
         "pvp_bot" => vec![
-            SettingDef::enum_opt("profile", "Savaş Profili", "Bot saldırganlık ve taktik profili", "aggressive", &["legit", "aggressive", "crystal", "tank"]),
-            SettingDef::float_opt("acquire_range", "Takip Menzili", "Hedef tarama ve kovalama menzili (blok)", 24.0, 6.0, 48.0, 2.0),
-            SettingDef::float_opt("combat_range", "Vuruş Menzili", "Optimal dairesel strafe mesafesi (blok)", 2.9, 2.0, 4.5, 0.1),
+            SettingDef::enum_opt("profile", "Savaş Profili", "Bot saldırganlık ve taktik profili", "legit", &["legit", "aggressive", "crystal", "tank"]),
+            SettingDef::float_opt("acquire_range", "Takip Menzili", "Hedef tarama ve kovalama menzili (blok)", 18.0, 6.0, 48.0, 2.0),
+            SettingDef::float_opt("combat_range", "Vuruş Menzili", "Optimal dairesel strafe mesafesi (blok)", 2.85, 2.0, 3.6, 0.05),
             SettingDef::float_opt("heal_hp", "İyileşme Eşiği", "Bu canın altında geri çekilip gapple/iksir kullanır", 9.0, 4.0, 16.0, 1.0),
             SettingDef::bool_opt("strafe", "Dairesel Strafe", "Hedef etrafında yön değiştirerek döner", true),
             SettingDef::bool_opt("shield_break", "Kalkan Kırıcı", "Kalkan açan rakibe otomatik balta geçirir", true),
