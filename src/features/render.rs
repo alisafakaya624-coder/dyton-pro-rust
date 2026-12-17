@@ -412,10 +412,10 @@ pub fn on_client_tick(host: &dyn ClientHost, state: &mut DytonState) {
         state.trail_points.clear();
     }
 
-    // 1b. Incremental top-down colored block minimap scanner (<0.1ms/tick)
-    if state.is_enabled("minimap_hud") {
+    // 1b. Incremental top-down colored block minimap scanner (runs every 2 ticks, BlockKey-cached)
+    if state.is_enabled("minimap_hud") && state.client_tick_count % 2 == 0 {
         if let (Some(level), Some(pos)) = (lp.level(host), player_pos) {
-            let rad = state.get_int("minimap_hud", "radius", 20).clamp(12, 28) as i32;
+            let rad = state.get_int("minimap_hud", "radius", 18).clamp(12, 24) as i32;
             tick_minimap_scanner(host, level, pos, rad);
         }
     }
@@ -2015,18 +2015,35 @@ fn tick_minimap_scanner(host: &dyn ClientHost, level: LevelRef, pos: [f64; 3], r
     }
     let gcx = grid.center_x;
     let gcz = grid.center_z;
-    // Scan 5 rows per tick -> full 41x41 surface map refreshes every ~0.4s with <0.1ms/tick cost.
-    for _ in 0..5 {
+    // Cache BlockKey -> base RGB once to eliminate per-block string FFI allocations.
+    static MINIMAP_KEY_CACHE: OnceLock<Mutex<HashMap<BlockKey, Option<String>>>> = OnceLock::new();
+    let key_cache = MINIMAP_KEY_CACHE.get_or_init(|| Mutex::new(HashMap::with_capacity(128)));
+
+    // Scan 2 rows every 2 ticks (~1 row/tick) to keep FFI overhead near zero on dual-core CPUs.
+    for _ in 0..2 {
         let rz = grid.scan_row;
         let wz = gcz - radius + rz;
         for rx in 0..side {
             let wx = gcx - radius + (rx as i32);
             let mut found_col = 0xE014_1A24;
-            for dy in (-10..=14).rev() {
+            for dy in (-8..=10).rev() {
                 let wy = cy + dy;
                 if let Some(bk) = level.block(host, [wx, wy, wz]) {
-                    let id = bk.id(host);
-                    if !id.is_empty() && id != "minecraft:air" && id != "minecraft:cave_air" && id != "minecraft:void_air" {
+                    let cached_id = if let Ok(mut kc) = key_cache.lock() {
+                        kc.entry(bk)
+                            .or_insert_with(|| {
+                                let id = bk.id(host);
+                                if id.is_empty() || id == "minecraft:air" || id == "minecraft:cave_air" || id == "minecraft:void_air" {
+                                    None
+                                } else {
+                                    Some(id)
+                                }
+                            })
+                            .clone()
+                    } else {
+                        None
+                    };
+                    if let Some(id) = cached_id {
                         found_col = minimap_block_color(&id, dy);
                         break;
                     }
@@ -2070,13 +2087,20 @@ fn draw_minimap_hud(
     let side = (rad * 2 + 1) as usize;
     if cells.len() == side * side && side > 0 {
         let cell_px = map_s / (side as f32);
+        // Horizontal run-length batching: cuts ~1,681 draw.fill() calls/frame down to ~180!
         for rz in 0..side {
-            for rx in 0..side {
-                let col = cells[rz * side + rx];
-                draw.fill(
-                    [map_x + (rx as f32) * cell_px, map_y + (rz as f32) * cell_px, cell_px + 0.4, cell_px + 0.4],
-                    col,
-                );
+            let row_off = rz * side;
+            let py = map_y + (rz as f32) * cell_px;
+            let mut rx = 0usize;
+            while rx < side {
+                let col = cells[row_off + rx];
+                let start = rx;
+                rx += 1;
+                while rx < side && cells[row_off + rx] == col {
+                    rx += 1;
+                }
+                let run_w = ((rx - start) as f32) * cell_px + 0.4;
+                draw.fill([map_x + (start as f32) * cell_px, py, run_w, cell_px + 0.4], col);
             }
         }
     }
@@ -2274,8 +2298,8 @@ fn draw_ping_hud(
     record_hud_rect("ping_hud", "Gecikme (Ping)", [x, y, w, h]);
 
     let dot_col = if ms <= 60 { 0xFF34_D399 } else if ms <= 130 { 0xFFF5_9E0B } else { 0xFFFB_7185 };
-    draw_rounded_rect(draw, x, y, w, h, 4.0, 0xD20A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 4.0, 0.9, with_alpha(theme.accent, 0x44));
+    draw.fill([x, y, w, h], 0xD20A_0E14);
+    draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
     draw.fill([x + 6.0, y + 7.0, 4.0, 4.0], dot_col);
     let txt = format!("{ms} ms");
     draw.styled_text_scaled(&txt, [x + 14.0, y + 4.5], 0xFFE2_E8F0, 0.82, false);
@@ -2373,8 +2397,8 @@ fn draw_diagnostics_dock(
     let y = (80.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("diagnostics_dock", "Tanılama Paneli", [x, y, w, h]);
 
-    draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD20A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 5.0, 0.9, with_alpha(theme.accent, 0x55));
+    draw.fill([x, y, w, h], 0xD20A_0E14);
+    draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
     draw.styled_text_scaled("DIAGNOSTICS", [x + 8.0, y + 3.5], with_alpha(theme.accent, 0xFF), 0.72, false);
     for (i, line) in rows.iter().enumerate() {
         draw.styled_text_scaled(line, [x + 8.0, y + 13.0 + (i as f32) * 11.5], 0xFFCB_D5E1, 0.72, false);

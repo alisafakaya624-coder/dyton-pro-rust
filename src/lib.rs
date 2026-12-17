@@ -273,9 +273,9 @@ impl Hooks for DytonMod {
                     }
                 }
 
-                // Sync background Linux audio capture thread & Discord IPC Rich Presence
-                features::audio_reactive::sync_enabled(state.is_enabled("audio_reactive"));
+                // Sync background Linux audio capture thread & Discord IPC Rich Presence (1 Hz)
                 if state.client_tick_count % 20 == 0 {
+                    features::audio_reactive::sync_enabled(state.is_enabled("audio_reactive"));
                     let active_cnt = state.modules.iter().filter(|m| m.enabled).count() as u32;
                     features::discord_rpc::sync_state(
                         state.is_enabled("discord_rpc"),

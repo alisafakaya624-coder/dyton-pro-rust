@@ -1318,32 +1318,40 @@ pub fn on_server_tick_unlocked(
             read_living_gear_stats(host, entity);
         out.local_held_item = Some(crate::state::pretty_item_name(&local_held_raw));
         let mut totem_total: u32 = 0;
-        let mut saw_offhand_slot = false;
-        if let Some(slots) = player.inventory_slots(host) {
-            for (slot_idx, stack) in &slots {
-                if *slot_idx == 40 {
-                    saw_offhand_slot = true;
-                }
-                if stack.count() > 0 && stack.item().id(host).contains("totem_of_undying") {
-                    totem_total = totem_total.saturating_add(stack.count() as u32);
+        if tick % 10 == 0 {
+            let mut saw_offhand_slot = false;
+            if let Some(slots) = player.inventory_slots(host) {
+                for (slot_idx, stack) in &slots {
+                    if *slot_idx == 40 {
+                        saw_offhand_slot = true;
+                    }
+                    if stack.count() > 0 && stack.item().id(host).contains("totem_of_undying") {
+                        totem_total = totem_total.saturating_add(stack.count() as u32);
+                    }
                 }
             }
+            if !saw_offhand_slot && local_gear[5].contains("totem_of_undying") {
+                totem_total = totem_total.saturating_add(1);
+            }
+            out.local_totem_count = Some(totem_total);
         }
-        if !saw_offhand_slot && local_gear[5].contains("totem_of_undying") {
-            totem_total = totem_total.saturating_add(1);
-        }
-        out.local_totem_count = Some(totem_total);
         let in_lava = entity.is_in_lava(host).unwrap_or(false);
-        let in_fire_block = if let (Some(level), Some(pos)) = (player.level(host), entity.position(host)) {
-            let bpos = [pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32];
-            matches!(
-                block_id_at(host, level, bpos).as_deref(),
-                Some("minecraft:fire" | "minecraft:soul_fire" | "minecraft:lava" | "minecraft:campfire" | "minecraft:soul_campfire")
-            )
+        let in_fire_block = if tick % 10 == 0 {
+            if let (Some(level), Some(pos)) = (player.level(host), entity.position(host)) {
+                let bpos = [pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32];
+                matches!(
+                    block_id_at(host, level, bpos).as_deref(),
+                    Some("minecraft:fire" | "minecraft:soul_fire" | "minecraft:lava" | "minecraft:campfire" | "minecraft:soul_campfire")
+                )
+            } else {
+                false
+            }
         } else {
             false
         };
-        out.local_on_fire = Some(in_lava || in_fire_block);
+        if tick % 10 == 0 || in_lava {
+            out.local_on_fire = Some(in_lava || in_fire_block);
+        }
         out.local_gear_slots = Some(local_gear);
         out.local_snapshot = Some(LocalServerSnapshot {
             on_ground: entity.on_ground(host),
@@ -1364,8 +1372,8 @@ pub fn on_server_tick_unlocked(
             }
         }
 
-        // Refresh authoritative Server->Client entity metadata cache every 4 server ticks (5Hz, 64-block radius)
-        if tick % 4 == 0 {
+        // Refresh authoritative Server->Client entity metadata cache every 10 server ticks (2Hz, 64-block radius)
+        if tick % 10 == 0 {
             if let (Some(level), Some(pos)) = (player.level(host), entity.position(host)) {
                 out.entity_cache = Some(collect_server_entity_cache(host, level, entity.id(), pos));
             }
