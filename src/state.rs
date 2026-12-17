@@ -915,6 +915,7 @@ impl DytonState {
         }
         if id.eq_ignore_ascii_case("backup_restore") && enabled {
             let dir = std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|_| std::path::PathBuf::from("."))
                 .join(".local/share/horizon/dyton_backups");
@@ -922,6 +923,7 @@ impl DytonState {
             let dst = dir.join(format!("dyton_backup_{now_ms}.json"));
             let _ = crate::config::save_to_disk(self);
             let src = std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|_| std::path::PathBuf::from("."))
                 .join(".local/share/horizon/dyton_pro.json");
@@ -941,11 +943,13 @@ impl DytonState {
         }
         if id.eq_ignore_ascii_case("cloud_export") && enabled {
             let dst = std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|_| std::path::PathBuf::from("."))
                 .join(".local/share/horizon/dyton_export.json");
             let _ = crate::config::save_to_disk(self);
             let src = std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|_| std::path::PathBuf::from("."))
                 .join(".local/share/horizon/dyton_pro.json");

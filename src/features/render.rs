@@ -1554,7 +1554,56 @@ fn poll_spotify_mpris_snapshot(now_ms: u64) -> SpotifySnapshot {
 }
 
 fn query_linux_mpris_now_playing() -> SpotifySnapshot {
-    // Prefer `playerctl` (supports Spotify, Chromium, Firefox, Rhythmbox, VLC) with 0 external crates.
+    #[cfg(windows)]
+    {
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "(Get-Process spotify -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowTitle -like '*-*'} | Select-Object -First 1 -ExpandProperty MainWindowTitle)",
+            ])
+            .output()
+        {
+            if out.status.success() {
+                let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if let Some((artist, title)) = line.split_once(" - ") {
+                    return SpotifySnapshot {
+                        title: title.trim().to_string(),
+                        artist: artist.trim().to_string(),
+                        playing: true,
+                        progress: 0.45,
+                        active: true,
+                    };
+                }
+            }
+        }
+        return SpotifySnapshot::default();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("osascript")
+            .args([
+                "-e",
+                "tell application \"Spotify\" to if player state is playing then (name of current track) & \"\t\" & (artist of current track)",
+            ])
+            .output()
+        {
+            if out.status.success() {
+                let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if let Some((title, artist)) = line.split_once('\t') {
+                    return SpotifySnapshot {
+                        title: title.trim().to_string(),
+                        artist: artist.trim().to_string(),
+                        playing: true,
+                        progress: 0.45,
+                        active: true,
+                    };
+                }
+            }
+        }
+        return SpotifySnapshot::default();
+    }
+    // Linux: prefer `playerctl` (supports Spotify, Chromium, Firefox, Rhythmbox, VLC) with 0 external crates.
     if let Ok(out) = std::process::Command::new("playerctl")
         .args([
             "metadata",

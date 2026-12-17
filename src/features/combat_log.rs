@@ -179,6 +179,7 @@ pub fn handle_command(args: &[&str], now_ms: u64, auto_reset_sec: u64) -> String
 
 fn save_report_to_disk(snap: &CombatLogSnapshot, now_ms: u64) -> std::io::Result<PathBuf> {
     let dir = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("."))
         .join(".local/share/horizon/dyton_reports");

@@ -89,9 +89,13 @@ scripts/
 ## Build & Install (Horizon 26.3)
 
 ### Prerequisites
-- Linux x86_64 with Rust toolchain (`cargo`) and Python 3
+- **Cross-Platform: Linux, Windows, and macOS** (Horizon `.hmod` bundles pure Rust source and compiles natively on your target OS!)
+- Rust toolchain (`cargo`) and Python 3
 - **Horizon Launcher** (`nightly-2026-12-06-11cd443` or compatible Horizon 26.3 native-mod SDK)
-- Optional for Linux HUD extras: `playerctl` (Spotify/MPRIS HUD) and `parec` / `pactl` (PipeWire/PulseAudio Music-Reactive VFX)
+- Optional OS extras:
+  - **Discord RPC**: Native Unix socket on Linux/macOS, native `\\.\pipe\discord-ipc-*` named pipe on Windows (zero extra tools needed).
+  - **Spotify HUD**: `playerctl` / D-Bus on Linux, built-in PowerShell on Windows, built-in `osascript` on macOS.
+  - **Audio-Reactive VFX**: `parec` / `pactl` (PipeWire/PulseAudio) on Linux (safely silent on Windows/macOS).
 
 ### 1. Run Unit Tests & Package `.hmod`
 ```bash
