@@ -303,6 +303,9 @@ impl Hooks for DytonMod {
                                 let reset_s = state.get_int("combat_log", "auto_reset_sec", 45).max(10) as u64;
                                 features::combat_log::record_damage_taken(now, state.last_local_health - hp, reset_s);
                             }
+                            if state.is_enabled("damage_numbers") {
+                                features::apex_v5::record_damage_popup(state.last_local_health - hp, now);
+                            }
                         }
                         state.last_local_health = hp;
                         if state.is_enabled("auto_pot")
@@ -337,6 +340,7 @@ impl Hooks for DytonMod {
                 features::combat::on_client_tick_pre(host, state);
                 features::pvp_bot::on_client_tick_pre(host, state);
                 features::path_bot::on_client_tick_pre(host, state);
+                features::apex_v5::on_client_tick_pre(host, state);
                 features::movement::on_client_tick_pre(host, state);
                 let builder_cfg = features::builder::BuilderSettings {
                     enabled: state.is_enabled("auto_build"),
@@ -397,6 +401,7 @@ impl Hooks for DytonMod {
             features::movement::on_movement_input(host, event, state);
             features::pvp_bot::on_movement_input(event, state);
             features::path_bot::on_movement_input(event, state);
+            features::apex_v5::on_movement_input(event, state);
         });
     }
 

@@ -1366,6 +1366,7 @@ pub fn handle_gui_render_post(
         draw_sound_locator_hud(host, event.batch, sw, sh, now_ms, &theme);
     }
     draw_diagnostics_dock(host, event.batch, state, sw, sh, &theme);
+    crate::features::apex_v5::render_hud(host, event.batch, state, sw, sh, now_ms, &theme);
 
     // 11. Notifications Toast Stack (bottom-right Prism Liquid Glass toasts)
     if state.is_enabled("notifications") && !state.notifications.is_empty() {

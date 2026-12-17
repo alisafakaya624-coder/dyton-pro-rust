@@ -32,6 +32,7 @@
 //! - `pub fn handle_camera_submersion(host: &dyn ClientHost, event: &mut CameraSubmersionEvent<'_>, state: &DytonState)`
 //! - `pub fn handle_camera_distance(host: &dyn ClientHost, event: &mut CameraDistanceEvent<'_>, state: &DytonState)`
 
+pub mod apex_v5;
 pub mod audio_reactive;
 pub mod builder;
 pub mod combat;

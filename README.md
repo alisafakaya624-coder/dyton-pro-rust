@@ -1,7 +1,7 @@
-# DYTON PRO+ v4.0 — APEX SUITE (Horizon 26.3 Native Rust Client)
+# DYTON PRO+ v5.0 — IMMORTAL EDITION (Horizon 26.3 Native Rust Client)
 
-**DYTON PRO+** is a zero-external-dependency, pure-Rust native mod & visual suite built for **Horizon 26.3 (Minecraft 1.21+)**.  
-Engineered for high-FPS responsiveness even on low-power Linux laptops, featuring **155 fully wired modules (100% active, zero placeholders) across 11 categories**, **17 real GPU WGSL custom skies**, **Autonomous PvP & 3D A\* Pathfinding/Mining Bots**, a **Legal Multi-Format Schematic Builder & Studio**, **Live Colored Block Minimap**, **PipeWire/PulseAudio Music-Reactive VFX**, **Linux Discord IPC Rich Presence**, and a **Smoked-Obsidian & Prism Liquid Glass ClickGUI**.
+**DYTON PRO+** is a zero-external-dependency, pure-Rust, cross-platform (Linux / Windows / macOS) native mod & visual suite built for **Horizon 26.3 (Minecraft 1.21+)**.  
+Engineered for high-FPS responsiveness even on low-power laptops, featuring **200 fully wired modules (100% active, zero placeholders) across 11 categories**, **17 real GPU WGSL custom skies**, **Autonomous PvP, 3D A\* Pathfinding/Mining & AFK Fishing Bots**, **Ghost Replay Racer**, **Catmull-Rom Cinematic Camera**, **Legal Multi-Format Schematic Builder & Studio**, **Live Colored Block Minimap**, **PipeWire/PulseAudio Music-Reactive VFX**, **Cross-Platform Discord IPC Rich Presence**, and a **Smoked-Obsidian & Prism Liquid Glass ClickGUI**.
 
 ---
 
@@ -38,6 +38,9 @@ Engineered for high-FPS responsiveness even on low-power Linux laptops, featurin
 | `/dy pvp start \| stop \| status` | Start / stop Autonomous PvP Bot |
 | `/dy pvp mode <legit\|aggressive\|crystal\|tank>` | Switch PvP Bot combat profile |
 | `/dy pvp target <name\|auto>` | Lock PvP Bot onto a specific player or reset to auto |
+| `/dy rec start \| stop \| play \| clear` | Record & race your 3D Ghost Replay clone |
+| `/dy cam add \| play \| stop \| clear` | Build & fly a smooth Catmull-Rom cinematic camera path |
+| `/dy do <phrase>` | Natural-language command chain (e.g. `/dy do pvp ac elmas kaz`) |
 | `/dy goto <X> <Y> <Z>` | Run 3D A\* Pathfinder to coordinates |
 | `/dy mine <diamond\|iron\|gold\|emerald\|debris\|coal>` | Start Autonomous 3D Ore Miner |
 | `/dy path stop \| status` | Stop or inspect 3D A\* Pathfinder |
@@ -57,7 +60,7 @@ Engineered for high-FPS responsiveness even on low-power Linux laptops, featurin
 ```text
 src/
 ├── lib.rs                      # Horizon 26.3 mod_api::Hooks lifecycle & lock-free dispatch
-├── state.rs                    # DytonState, 155 wired module definitions, settings & palettes
+├── state.rs                    # DytonState, 200 wired module definitions, settings & palettes
 ├── config.rs                   # Zero-dep JSON persistence & backup/restore
 ├── gui.rs                      # Smoked-Obsidian & Prism ClickGUI + Schematic Studio + /dy parser
 ├── gui_primitives.rs           # Rounded rects, gradients, Prism Liquid Glass & borders
@@ -67,6 +70,7 @@ src/
 └── features/
     ├── pvp_bot.rs              # Autonomous 5-state PvP Bot + 3D tactical ring
     ├── path_bot.rs             # 3D A* Pathfinder & Autonomous Ore Miner
+    ├── apex_v5.rs              # Ghost Replay, Cinematic Cam, FishBot, AFK Alerts, SysGraph, Compass, /dy do & 45 v5.0 modules
     ├── audio_reactive.rs       # Linux PipeWire/PulseAudio 12-band Goertzel DSP engine
     ├── combat_log.rs           # Live PvP duel telemetry & disk match reporter
     ├── discord_rpc.rs          # Zero-dependency Linux Discord IPC Rich Presence client

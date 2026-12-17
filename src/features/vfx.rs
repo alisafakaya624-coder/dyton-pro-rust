@@ -1152,13 +1152,16 @@ pub fn on_render_level_stage(
         || state.is_enabled("hand_glow")
         || state.is_enabled("pvp_bot")
         || state.is_enabled("path_bot")
-        || state.is_enabled("fake_player");
+        || state.is_enabled("fake_player")
+        || state.is_enabled("ghost_replay")
+        || state.is_enabled("breadcrumbs")
+        || state.is_enabled("totem_pop_vfx");
     if !any_vfx {
         return;
     }
 
     // Adaptive FPS Governor: halve GPU VFX batch cap when FPS drops below 35 on low-power laptops.
-    let low_fps_mode = state.current_fps > 0 && state.current_fps < 35;
+    let low_fps_mode = state.is_enabled("fps_governor") && state.current_fps > 0 && state.current_fps < 35;
     let usage = event.draw.usage();
     let max_lines = usage
         .line_capacity
@@ -1401,6 +1404,9 @@ pub fn on_render_level_stage(
             }
         }
     }
+
+    // 8f. DYTON v5.0 3D VFX (Ghost Replay, Breadcrumbs, Totem Pop Shockwaves)
+    crate::features::apex_v5::render_3d(state, now, theme.accent, &mut lines, &mut quads, max_lines, max_quads);
 
     // 6. Realistic Orbit Aura
     if state.is_enabled("orbit_aura") {

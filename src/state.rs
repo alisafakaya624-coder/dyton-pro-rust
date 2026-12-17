@@ -777,7 +777,7 @@ impl Default for DytonState {
 
 impl DytonState {
     pub fn new() -> Self {
-        let mut modules = Vec::with_capacity(155);
+        let mut modules = Vec::with_capacity(200);
         register_all_modules(&mut modules);
         let mut state = Self {
             modules,
@@ -907,7 +907,7 @@ impl DytonState {
             self.push_notification(
                 format!(
                     "Öz-Doğrulama: {count}/{count} modül {}",
-                    if unique_ok && count == 155 { "BAŞARILI" } else { "UYARI" }
+                    if unique_ok && count == 200 { "BAŞARILI" } else { "UYARI" }
                 ),
                 now_ms,
             );
@@ -1266,6 +1266,11 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("w_tap", "W-Tap Sprint Reset", "Her vuruştan sonra 2 tick ileri bırakıp ekstra geri tepme verir", false),
                 ("auto_pot", "Otomatik İksir", "Can eşik altına düştüğünde sıcak çubuktan iyileştirme iksiri atar", false),
                 ("combat_log", "PvP Maç Özeti", "Canlı düello istatistikleri (hasar, kritik, CPS, totem) ve rapor kaydı", true),
+                ("hitboxes", "Geniş Hitbox", "Hedef ray-AABB seçim zarfını genişletir", false),
+                ("auto_weapon", "Otomatik Silah", "Saldırı anında sıcak çubuktaki en güçlü kılıca/baltaya geçer", false),
+                ("auto_gapple", "Otomatik Altın Elma", "Can düştüğünde otomatik Altın Elma yer", false),
+                ("auto_shield", "Otomatik Kalkan", "Yakın tehdit algılandığında sol el kalkanını kaldırır", false),
+                ("self_trap", "Kendini Kapatma", "Kristal PvP için baş ve ayak çevresine obsidyen kafes kurar", false),
             ],
         ),
         (
@@ -1285,6 +1290,11 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("spider", "Duvar Tırmanışı", "Katı duvarlara bakarak yukarı tırmanır", false),
                 ("auto_jump_reset", "Zıplama Reset", "Hasar alındığında otomatik zıplayarak geri tepmeyi keser", false),
                 ("keep_sprint", "Koşu Koruma", "Saldırı anında koşunun bozulmasını engeller", false),
+                ("sprint_jump", "Otomatik BunnyHop", "İleri koşarken yerdeyken ritmik zıplar", false),
+                ("high_jump", "Yüksek Zıplama", "Zıplama dikey ivmesini artırır", false),
+                ("long_jump", "Uzun Zıplama", "Zıplarken ileri hız patlaması ekler", false),
+                ("no_slow", "Yavaşlama Önleyici", "Eşya kullanırken veya eğilirken hareket hızını korur", false),
+                ("air_jump", "Havada Zıplama", "Havadayken tekrar zıplamana izin verir", false),
             ],
         ),
         (
@@ -1302,6 +1312,11 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("block_highlight", "Blok Vurgulama", "Bakılan bloğun 12 ayrıtını 3B çizer", true),
                 ("waypoints", "Yol Noktaları", "Kaydedilen koordinatlara 3B ışık sütunu çizer", false),
                 ("no_weather", "Hava Temizleyici", "Yağmur, fırtına ve su altı sisini temizler", false),
+                ("mob_esp", "Canavar ESP", "Yalnızca düşman mobların etrafına 3B kutu çizer", false),
+                ("item_esp", "Eşya ESP+", "Yerdeki eşyaları parlayan 3B kutu ile vurgular", false),
+                ("tracers", "Hedef Çizgileri", "Nişangâhtan oyunculara/moblara 3B iz çizgisi çeker", false),
+                ("breadcrumbs", "Ekmek Kırıntısı", "Yürüdüğün yolu 3B nokta izleriyle uzun süre gösterir", false),
+                ("search_esp", "Özel Blok Arama", "Belirlenen blok türünü 3B neon kutuyla işaretler", false),
             ],
         ),
         (
@@ -1336,6 +1351,12 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("zoom", "Optik Yakınlaştırma", "Yumuşak geçişli optik kamera yakınlaştırması (FOV Zoom)", false),
                 ("hand_glow", "El Parıltısı", "Eldeki silah/eşyaya DYTON prizma enerji aurası ve inceleme kartı ekler", false),
                 ("audio_reactive", "Müzik Reaktif VFX", "Linux sistem sesini/basını okuyup 3B VFX ve HUD'u ritme göre nabızlandırır", false),
+                ("ghost_replay", "Hayalet Yarışçı", "Hareketini kaydeder (/dy rec) ve 3B hayalet klonunu oynatır", false),
+                ("cinematic_cam", "Sinematik Kamera", "Catmull-Rom spline ile ReplayMod tarzı akıcı 3B kamera (/dy cam)", false),
+                ("damage_numbers", "Hasar Sayıları", "Vuruşlarda hedef üstünde yüzen hasar etiketi gösterir", false),
+                ("totem_pop_vfx", "Totem Patlama VFX", "Totem patladığında genişleyen 3B altın-zümrüt şok dalgası çizer", false),
+                ("crosshair_aura", "Nişangâh Aurası", "Nişangâh etrafında müzik bası ve bekleme süresine göre dönen halka", false),
+                ("rain_glow", "Atmosfer Parıltısı", "Dünya sisini canlı neon siber tona boyar", false),
             ],
         ),
         (
@@ -1352,6 +1373,11 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("no_rotate", "Rotasyon Kilidi", "Ani kafa çevirme geri dönüşlerini korur", false),
                 ("anti_hunger", "Açlık Koruyucu", "Açlık ve bitkinlik kaybını önler", false),
                 ("gear_manager", "Zırh & Kit Yöneticisi", "Eksik/kırılan zırh uyarısı ve otomatik yedek zırh", true),
+                ("fish_bot", "Otonom Balıkçı", "Şamandıra batışını yakalayıp otomatik balık ve XP kasar", false),
+                ("auto_drop", "Otomatik Eşya Atma", "Seçili çöp eşyaları periyodik olarak temizler", false),
+                ("auto_repair", "Otomatik Mending", "Hasarlı zırh/eşyayı XP toplarken otomatik öne alır", false),
+                ("no_push", "İtilme Koruması", "Varlık ve su itmesini iptal eder", false),
+                ("reach_place", "Uzak Blok Koyma", "Blok yerleştirme etkileşim menzilini genişletir", false),
             ],
         ),
         (
@@ -1370,6 +1396,11 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("fast_break", "Hızlı Kırma", "Blok kırmayı hızlandırır", false),
                 ("lawn_mower", "Çim Temizleyici", "Uzun ot ve çiçekleri otomatik temizler", false),
                 ("path_bot", "3B A* Yol Bulucu", "Baritone tarzı /dy goto X Y Z ve /dy mine <cevher> otonom yol bulucu", false),
+                ("scaffold_tower", "Otomatik Kule", "Space basılıyken ayak altına hızla blok koyup yükselir", false),
+                ("auto_tunnel", "Otomatik Tünel", "Önünde düz 1x2 maden tüneli kazar", false),
+                ("auto_torch", "Otomatik Meşale", "Yürürken belirli aralıklarla ayak altına meşale koyar", false),
+                ("tree_feller", "Ağaç Kesici", "Kırılan ağacın üst gövde kütüklerini otomatik temizler", false),
+                ("scaffold_safe", "Güvenli Köprü", "Köprü kurarken blok kenarından düşmeyi engeller", false),
             ],
         ),
         (
@@ -1385,6 +1416,11 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("sound_locator", "Ses Konumlayıcı", "Patlama ve tehlike seslerinin yönünü 2B/3B gösterir", false),
                 ("portal_chat", "Portal Sohbeti", "Nether portalı içindeyken sohbeti açık tutar", true),
                 ("anti_spam", "Spam Filtresi", "Tekrarlayan sohbet mesajlarını gruplar", true),
+                ("afk_alerts", "AFK Güvenlik Uyarısı", "Oyuncu yaklaşınca Linux masaüstü bildirimi (notify-send) gönderir", false),
+                ("auto_gg", "Otomatik GG", "Düello bitiminde otomatik GG bildirimi gönderir", false),
+                ("auto_excuse", "Hızlı Mesaj", "Ölüm sonrası özelleştirilebilir hızlı mesaj hazırlar", false),
+                ("death_coords", "Ölüm Koordinatı", "Öldüğün yeri otomatik waypoint olarak kaydeder", false),
+                ("auto_screenshot", "Anlık Kayıt", "Totem patlaması veya zaferde otomatik durum kaydı alır", false),
             ],
         ),
         (
@@ -1403,6 +1439,11 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("speed_meter", "Hız Ölçer", "Anlık blok/saniye (BPS) hızını çizer", true),
                 ("inventory_hud", "Envanter Önizleme", "Ana envanter slotlarını ekranda gösterir", false),
                 ("minimap_hud", "Canlı Mini-Harita", "Gerçek blok renkli kuşbakışı mini-harita (oyuncu, spawner ve waypoint)", false),
+                ("sys_graph_hud", "Sistem & FPS Grafiği", "Canlı FPS eğri grafiği ve Linux RAM/CPU kullanımı", false),
+                ("clock_hud", "Saat & Oturum", "Canlı saat ve oyun süresi göstergesi", false),
+                ("biome_hud", "Pusula Şeridi", "Ekran üstünde kayan PUBG/Corz tarzı 360° pusula şeridi", false),
+                ("cps_hud", "CPS Sayacı", "Canlı sol tık CPS ve zirve CPS kutusu", false),
+                ("potion_hud", "Durum Rozetleri", "Aktif hayatta kalma durumlarını (Ateş, Su, Zırh, Totem) gösterir", false),
             ],
         ),
         (
@@ -1420,6 +1461,8 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("grid_snap", "Izgara Hizalama", "Panelleri piksel ızgarasına hizalar", true),
                 ("animations", "Akıcı Animasyonlar", "Panel ve bildirim geçişlerini yumuşatır", true),
                 ("logo_widget", "Logo Bileşeni", "DYTON PRO+ rozetini çizer", true),
+                ("rainbow_ui", "Gökkuşağı Arayüz", "HUD ve ClickGUI vurgu rengini akıcı şekilde döndürür", false),
+                ("compact_gui", "Kompakt Menü", "Küçük ekranlar için daha sıkı ClickGUI kart düzeni", false),
             ],
         ),
         (
@@ -1438,6 +1481,7 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("xray_blocks", "XRay Listesi", "X-Ray modunda görünecek cevherleri belirler", true),
                 ("reset_defaults", "Fabrika Ayarları", "Tüm modülleri varsayılan şemaya döndürür", false),
                 ("panic_mode", "Acil Kapatma (Panic)", "Tek tıkla tüm aktif modülleri anında kapatır", false),
+                ("profile_hotkey", "Hızlı Profil Geçişi", "Tek komutla (/dy do) profiller arası geçiş sağlar", false),
             ],
         ),
         (
@@ -1455,6 +1499,7 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("crash_shield", "Çökme Kalkanı", "Modül hatalarını güvenli sınırlarla izole eder", true),
                 ("konami_stealth", "Hayalet Kip", "/dy konami ile tüm görsel arayüzü gizler", false),
                 ("self_test", "Öz-Doğrulama", "155 modülün şema ve parite testini çalıştırır", false),
+                ("fps_governor", "Adaptif FPS Koruyucu", "FPS düştüğünde 3B VFX çizim bütçesini otomatik dengeler", true),
             ],
         ),
     ];
@@ -1859,21 +1904,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_155_modules_11_categories() {
+    fn test_200_modules_11_categories() {
         let st = DytonState::new();
-        assert_eq!(st.modules.len(), 155);
+        assert_eq!(st.modules.len(), 200);
         for cat in ModuleCategory::ALL {
             let count = st.modules.iter().filter(|m| m.category == cat).count();
             let expected = match cat {
-                ModuleCategory::Combat => 16,
-                ModuleCategory::Movement => 14,
-                ModuleCategory::Vfx => 29,
-                ModuleCategory::Player => 11,
-                ModuleCategory::World => 13,
-                ModuleCategory::Misc => 10,
-                ModuleCategory::Hud => 13,
-                ModuleCategory::Config => 13,
-                _ => 12,
+                ModuleCategory::Combat => 21,
+                ModuleCategory::Movement => 19,
+                ModuleCategory::Render => 17,
+                ModuleCategory::Vfx => 35,
+                ModuleCategory::Player => 16,
+                ModuleCategory::World => 18,
+                ModuleCategory::Misc => 15,
+                ModuleCategory::Hud => 18,
+                ModuleCategory::Ui => 14,
+                ModuleCategory::Config => 14,
+                ModuleCategory::Diagnostics => 13,
             };
             assert_eq!(count, expected, "Category {:?} must have {expected} modules", cat);
         }

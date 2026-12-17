@@ -5434,6 +5434,18 @@ pub fn execute_dy_command(
                 })
             }
         }
+        "rec" | "replay" => {
+            let msg = crate::features::apex_v5::command_rec(&parts[1..], state, now_ms);
+            Some(CommandOutcome::info(format!("[DYTON+] {msg}")))
+        }
+        "cam" | "cinema" => {
+            let msg = crate::features::apex_v5::command_cam(&parts[1..], player_pos, state, now_ms);
+            Some(CommandOutcome::info(format!("[DYTON+] {msg}")))
+        }
+        "do" | "yap" => {
+            let msg = crate::features::apex_v5::command_do(&parts[1..], state, now_ms);
+            Some(CommandOutcome::info(format!("[DYTON+] {msg}")))
+        }
         "goto" => {
             let msg = crate::features::path_bot::command_goto(&parts[1..], state, now_ms);
             Some(CommandOutcome::info(format!("[DYTON+] {msg}")))
@@ -6280,7 +6292,7 @@ mod tests {
     fn test_search_filtering_turkish_and_cross_category() {
         let mut st = DytonState::new();
         st.gui.active_category = ModuleCategory::Combat;
-        assert_eq!(visible_module_indices(&st).len(), 16);
+        assert_eq!(visible_module_indices(&st).len(), 21);
 
         // ASCII fold matches Turkish "Kılıç Aurası"
         st.gui.search_query = "kilic".to_string();
