@@ -792,7 +792,7 @@ pub fn render_hud(
         }
     }
 
-    // 6. Crosshair Aura (`crosshair_aura`)
+    // 6. Crosshair Aura (`crosshair_aura`) + live 1.9+ weapon cooldown micro-bar
     if state.is_enabled("crosshair_aura") {
         let cx = sw * 0.5;
         let cy = sh * 0.5;
@@ -804,6 +804,12 @@ pub fn render_hud(
         draw.fill([cx + r - 4.0, cy - r, 4.0, 1.5], c);
         draw.fill([cx - r, cy + r - 1.5, 4.0, 1.5], c);
         draw.fill([cx + r - 4.0, cy + r - 1.5, 4.0, 1.5], c);
+        let charge = state.local_server_snapshot.attack_strength_scale.unwrap_or(1.0).clamp(0.0, 1.0);
+        if charge < 0.99 {
+            let bw = 20.0_f32;
+            draw.fill([cx - bw * 0.5, cy + r + 3.0, bw, 2.0], 0xAA0A_0E14);
+            draw.fill([cx - bw * 0.5, cy + r + 3.0, bw * charge, 2.0], c);
+        }
     }
 
     // 7. Damage Numbers (`damage_numbers`)

@@ -624,7 +624,13 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
     if front_hazard && forward > 0.0 {
         forward = 0.0;
     }
-    let jump = front_blocked && !front_hazard;
+    let jump_crit = matches!(profile.as_str(), "aggressive" | "crystal")
+        && phase == BotPhase::StrafeCombat
+        && target.dist <= combat_range + 0.35
+        && state.local_server_snapshot.on_ground.unwrap_or(false)
+        && state.local_server_snapshot.attack_strength_scale.unwrap_or(0.0) >= 0.78
+        && !front_hazard;
+    let jump = (front_blocked && !front_hazard) || jump_crit;
     let sprint = forward > 0.3 && phase != BotPhase::RetreatHeal;
 
     // 5. Weapon selection & cooldown-synced melee attack

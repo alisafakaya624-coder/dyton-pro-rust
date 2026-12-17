@@ -632,9 +632,28 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
                 is_solid_at(host, level, [bx, by, bz])
             });
             if ground_soon {
-                let boost = ((-0.15 - vel[1]) * 0.65).clamp(0.0, 0.85) as f32;
-                if boost.is_finite() && boost > 0.01 {
-                    host.push_player([0.0, boost, 0.0]);
+                // Auto-MLG Water Bucket clutch if water_bucket is in hotbar and falling fast
+                let mut mlg_done = false;
+                if vel[1] < -0.58 {
+                    if let Some(inv) = player.inventory(host) {
+                        for s in 0..9usize {
+                            if let Some(st) = inv.get(s) {
+                                if st.count() > 0 && st.item().id(host) == "minecraft:water_bucket" {
+                                    let _ = host.select_hotbar_slot(s as u8);
+                                    let _ = host.set_local_rotation(rot[0], 89.0);
+                                    let _ = host.click_mapping("key.use");
+                                    mlg_done = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !mlg_done {
+                    let boost = ((-0.15 - vel[1]) * 0.65).clamp(0.0, 0.85) as f32;
+                    if boost.is_finite() && boost > 0.01 {
+                        host.push_player([0.0, boost, 0.0]);
+                    }
                 }
             }
         }
