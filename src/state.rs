@@ -405,18 +405,18 @@ pub struct ThemePalette {
 }
 
 pub const THEMES: [ThemePalette; 12] = [
-    ThemePalette { id: "arctic_white", name: "Pure White", accent: 0xFFF8_FAFC, background: 0xEB0B_0D12, panel: 0xF212_151D, text: 0xFFF8_FAFC },
-    ThemePalette { id: "solar_orange", name: "Solar Orange", accent: 0xFFFF_7A1A, background: 0xEB0C_0B0E, panel: 0xF215_1318, text: 0xFFFF_F7ED },
-    ThemePalette { id: "cobalt_blue", name: "Cobalt Blue", accent: 0xFF3B_82F6, background: 0xEB0A_0D14, panel: 0xF211_1622, text: 0xFFEF_F6FF },
-    ThemePalette { id: "crimson", name: "Crimson Red", accent: 0xFFEF_4444, background: 0xEB0E_0A0C, panel: 0xF217_1114, text: 0xFFFE_F2F2 },
-    ThemePalette { id: "midnight_cyan", name: "Midnight Cyan", accent: 0xFF38_BDF8, background: 0xEB0A_0E14, panel: 0xF212_1721, text: 0xFFE2_E8F0 },
-    ThemePalette { id: "cyberpunk", name: "Cyberpunk", accent: 0xFFFF_007F, background: 0xEB10_071E, panel: 0xF21A_0C2E, text: 0xFFF8_FAFC },
-    ThemePalette { id: "emerald", name: "Emerald", accent: 0xFF10_B981, background: 0xEB08_120F, panel: 0xF20E_1C17, text: 0xFFEC_FDF5 },
-    ThemePalette { id: "gold", name: "Amber Gold", accent: 0xFFF5_9E0B, background: 0xEB12_0F08, panel: 0xF21C_170D, text: 0xFFFE_F3C7 },
-    ThemePalette { id: "ocean", name: "Steel Blue", accent: 0xFF60_A5FA, background: 0xEB09_0E16, panel: 0xF210_1826, text: 0xFFE0_F2FE },
-    ThemePalette { id: "nord", name: "Nord Frost", accent: 0xFF93_C5FD, background: 0xEB0D_1117, panel: 0xF216_1B24, text: 0xFFEC_EFF4 },
-    ThemePalette { id: "amethyst", name: "Amethyst", accent: 0xFFA8_55F7, background: 0xEB0F_0A18, panel: 0xF218_1126, text: 0xFFF3_E8FF },
-    ThemePalette { id: "sunset", name: "Coral Red", accent: 0xFFFB_7185, background: 0xEB12_0B0E, panel: 0xF21C_1216, text: 0xFFFF_E4E6 },
+    ThemePalette { id: "cobalt_blue", name: "Cobalt Blue", accent: 0xFF3B_82F6, background: 0xD61A_263B, panel: 0xDE22_314C, text: 0xFFF8_FAFC },
+    ThemePalette { id: "solar_orange", name: "Solar Orange", accent: 0xFFFF_7A1A, background: 0xD623_1F2E, panel: 0xDE2E_283B, text: 0xFFFF_F7ED },
+    ThemePalette { id: "crimson", name: "Crimson Red", accent: 0xFFEF_4444, background: 0xD626_1B27, panel: 0xDE33_2334, text: 0xFFFE_F2F2 },
+    ThemePalette { id: "arctic_white", name: "Pure White", accent: 0xFFF8_FAFC, background: 0xD61E_293B, panel: 0xDE29_374E, text: 0xFFF8_FAFC },
+    ThemePalette { id: "midnight_cyan", name: "Sky Blue", accent: 0xFF38_BDF8, background: 0xD618_263C, panel: 0xDE20_3350, text: 0xFFE2_E8F0 },
+    ThemePalette { id: "cyberpunk", name: "Cyberpunk", accent: 0xFFFF_007F, background: 0xD622_1838, panel: 0xDE2E_204B, text: 0xFFF8_FAFC },
+    ThemePalette { id: "emerald", name: "Emerald", accent: 0xFF10_B981, background: 0xD616_2C29, panel: 0xDE1E_3B36, text: 0xFFEC_FDF5 },
+    ThemePalette { id: "gold", name: "Amber Gold", accent: 0xFFF5_9E0B, background: 0xD628_241C, panel: 0xDE36_3024, text: 0xFFFE_F3C7 },
+    ThemePalette { id: "ocean", name: "Steel Blue", accent: 0xFF60_A5FA, background: 0xD618_273E, panel: 0xDE22_3552, text: 0xFFE0_F2FE },
+    ThemePalette { id: "nord", name: "Nord Frost", accent: 0xFF93_C5FD, background: 0xD626_3042, panel: 0xDE32_3F56, text: 0xFFEC_EFF4 },
+    ThemePalette { id: "amethyst", name: "Amethyst", accent: 0xFFA8_55F7, background: 0xD623_1B38, panel: 0xDE2E_244A, text: 0xFFF3_E8FF },
+    ThemePalette { id: "sunset", name: "Coral Red", accent: 0xFFFB_7185, background: 0xD62A_1D2A, panel: 0xDE38_2638, text: 0xFFFF_E4E6 },
 ];
 
 /// Live client movement & mouse key state captured every tick.

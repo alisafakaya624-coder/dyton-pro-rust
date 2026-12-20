@@ -724,7 +724,7 @@ pub fn render_hud(
         let [dx, dy] = state.hud_offsets.get("sys_graph_hud").copied().unwrap_or([0.0, 0.0]);
         let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xEA0B_0D12);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
@@ -751,7 +751,7 @@ pub fn render_hud(
         let h = 19.0_f32;
         let x = (sw - w) * 0.5;
         let y = *top_center_y;
-        draw.fill([x, y, w, h], 0xDC0A_0D14);
+        draw.fill([x, y, w, h], 0xD01B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
         draw.fill([x + w * 0.5 - 0.75, y + 1.0, 1.5, h - 2.0], accent);
@@ -780,7 +780,7 @@ pub fn render_hud(
         let [dx, dy] = state.hud_offsets.get("clock_hud").copied().unwrap_or([0.0, 0.0]);
         let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xEA0B_0D12);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
@@ -800,7 +800,7 @@ pub fn render_hud(
         let [dx, dy] = state.hud_offsets.get("cps_hud").copied().unwrap_or([0.0, 0.0]);
         let x = (sw * 0.5 - 98.0 - w + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (sh - 26.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xEA0B_0D12);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
@@ -836,7 +836,7 @@ pub fn render_hud(
             let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
             let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
             // Matte dark card shell + 1px hairline border
-            draw.fill([x, y, w, h], 0xEA0B_0D12);
+            draw.fill([x, y, w, h], 0xD41B_273E);
             draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
             draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
             draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
@@ -880,7 +880,7 @@ pub fn render_hud(
         let charge = state.local_server_snapshot.attack_strength_scale.unwrap_or(1.0).clamp(0.0, 1.0);
         if charge < 0.99 {
             let bw = 20.0_f32;
-            draw.fill([cx - bw * 0.5, cy + r + 3.0, bw, 2.0], 0xCC0A_0E14);
+            draw.fill([cx - bw * 0.5, cy + r + 3.0, bw, 2.0], 0xCC1B_273E);
             draw.fill([cx - bw * 0.5, cy + r + 3.0, bw * charge, 2.0], c);
         }
     }

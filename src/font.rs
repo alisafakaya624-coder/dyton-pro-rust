@@ -8,6 +8,7 @@
 //!   (`16px` Inter Medium / `13px` Inter Regular / `15px` Mono) at **EXACT `0.5` px/texel**
 //!   with 16-level anti-aliasing and half-pixel origin snapping.
 
+#![allow(dead_code)]
 use crate::state::DytonState;
 use mod_api::DrawContext;
 use std::cell::Cell;
@@ -60,15 +61,12 @@ impl StyledDrawExt for dyn DrawContext + '_ {
 
     fn styled_text_scaled(&mut self, text: &str, at: [f32; 2], argb: u32, scale_mul: f32, shadow: bool) {
         let (style, scale, allow_shadow) = ACTIVE_FONT.with(|c| c.get());
-        if style == FontStyle::Inter && scale_mul < 0.96 {
+        if style == FontStyle::Inter && scale_mul < 0.85 {
             let adj_scale = if (scale - 1.0).abs() < 0.01 { 1.0 } else { scale };
-            if is_native_1x(self) {
-                draw_text_table(self, text, at, argb, shadow && allow_shadow, INTER_SMALL_1X_META, INTER_SMALL_1X_SPANS, 1.0, 8.0, adj_scale);
-            } else {
-                draw_text_table(self, text, at, argb, shadow && allow_shadow, INTER_SMALL_2X_META, INTER_SMALL_2X_SPANS, 0.5, 10.0, adj_scale);
-            }
+            let pitch = if is_native_1x(self) { 0.72 } else { 0.5 };
+            draw_text_table(self, text, at, argb, shadow && allow_shadow, INTER_SMALL_2X_META, INTER_SMALL_2X_SPANS, pitch, 10.0, adj_scale);
         } else {
-            draw_text(self, text, at, argb, shadow && allow_shadow, style, scale * scale_mul);
+            draw_text(self, text, at, argb, shadow && allow_shadow, style, scale * scale_mul.max(0.88));
         }
     }
 
@@ -79,15 +77,12 @@ impl StyledDrawExt for dyn DrawContext + '_ {
 
     fn styled_text_width_scaled(&self, text: &str, scale_mul: f32) -> f32 {
         let (style, scale, _) = ACTIVE_FONT.with(|c| c.get());
-        if style == FontStyle::Inter && scale_mul < 0.96 {
+        if style == FontStyle::Inter && scale_mul < 0.85 {
             let adj_scale = if (scale - 1.0).abs() < 0.01 { 1.0 } else { scale };
-            if is_native_1x(self) {
-                measure_text_table(text, INTER_SMALL_1X_META, 1.0, adj_scale)
-            } else {
-                measure_text_table(text, INTER_SMALL_2X_META, 0.5, adj_scale)
-            }
+            let pitch = if is_native_1x(self) { 0.72 } else { 0.5 };
+            measure_text_table(text, INTER_SMALL_2X_META, pitch, adj_scale)
         } else {
-            measure_text(self, text, style, scale * scale_mul)
+            measure_text(self, text, style, scale * scale_mul.max(0.88))
         }
     }
 }
@@ -174,18 +169,11 @@ fn lookup_glyph(table: &'static [GlyphMeta], ch: char) -> Option<GlyphMeta> {
 
 #[inline]
 fn font_tables(draw: &dyn DrawContext, style: FontStyle) -> (&'static [GlyphMeta], &'static [[u8; 4]], f32, f32) {
-    if is_native_1x(draw) {
-        match style {
-            FontStyle::Inter => (INTER_1X_META, INTER_1X_SPANS, 1.0, 7.0),
-            FontStyle::Mono => (MONO_1X_META, MONO_1X_SPANS, 1.0, 7.0),
-            FontStyle::Vanilla => (INTER_1X_META, INTER_1X_SPANS, 1.0, 7.0),
-        }
-    } else {
-        match style {
-            FontStyle::Inter => (INTER_2X_META, INTER_2X_SPANS, 0.5, 8.0),
-            FontStyle::Mono => (MONO_2X_META, MONO_2X_SPANS, 0.5, 8.0),
-            FontStyle::Vanilla => (INTER_2X_META, INTER_2X_SPANS, 0.5, 8.0),
-        }
+    // Always use full 2x Retina FreeType 16-level AA glyph tables (never low-res 1x blocky bitmaps!).
+    let pitch = if is_native_1x(draw) { 0.72 } else { 0.5 };
+    match style {
+        FontStyle::Inter | FontStyle::Vanilla => (INTER_2X_META, INTER_2X_SPANS, pitch, 8.0),
+        FontStyle::Mono => (MONO_2X_META, MONO_2X_SPANS, pitch, 8.0),
     }
 }
 
@@ -286,7 +274,7 @@ fn draw_text_table(
 
         for &[sx, sy, sw, sq] in glyph_spans {
             let q = (sq as usize).min(15);
-            if q <= 1 {
+            if q == 0 {
                 continue;
             }
             let rx = gx + (sx as f32 - PAD_X) * px;

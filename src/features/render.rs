@@ -1719,10 +1719,10 @@ fn draw_spotify_hud(
 
     let accent = if snap.active && snap.playing { 0xFF1D_B954 } else { with_alpha(theme.accent, 0xFF) };
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xE20A_0D14);
+        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD41B_273E);
         draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
     } else {
-        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
     }
@@ -1805,10 +1805,10 @@ fn draw_totem_counter_hud(
     };
 
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE20A_0D14);
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xD41B_273E);
         draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, border_col);
     } else {
-        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], border_col);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
     }
@@ -1885,10 +1885,10 @@ fn draw_hand_glow_hud(
     *right_bot_y -= h + 6.0;
 
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE00A_0D14);
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xD21B_273E);
         draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
     } else {
-        draw.fill([x, y, w, h], 0xE00A_0D14);
+        draw.fill([x, y, w, h], 0xD21B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
     }
     draw.fill([x + w - 2.0, y + 3.0, 2.0, h - 6.0], glow_col);
@@ -1967,10 +1967,10 @@ fn draw_pvp_bot_hud(
 
     let phase_col = snap.phase.accent_color();
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xE20A_0D14);
+        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD41B_273E);
         draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
     } else {
-        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
     }
     draw.fill([x, y + 5.0, 2.0, h - 10.0], phase_col);
@@ -2145,10 +2145,10 @@ fn draw_minimap_hud(
     *right_top_y += total_h + 7.0;
 
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, size, total_h, 5.0, 0xE40A_0D14);
+        draw_rounded_rect(draw, x, y, size, total_h, 5.0, 0xD41B_273E);
         draw_rounded_border(draw, x, y, size, total_h, 5.0, 1.0, 0x26FF_FFFF);
     } else {
-        draw.fill([x, y, size, total_h], 0xE40A_0D14);
+        draw.fill([x, y, size, total_h], 0xD41B_273E);
         draw.fill([x, y, size, 1.0], 0x22FF_FFFF);
         draw.fill([x, y + total_h - 1.0, size, 1.0], 0x18FF_FFFF);
     }
@@ -2258,10 +2258,10 @@ fn draw_audio_visualizer_hud(
     *left_bot_y -= h + 6.0;
 
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE00A_0D14);
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xD21B_273E);
         draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
     } else {
-        draw.fill([x, y, w, h], 0xE00A_0D14);
+        draw.fill([x, y, w, h], 0xD21B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
     }
     let bar_w = 6.0_f32;
@@ -2303,10 +2303,10 @@ fn draw_combat_log_hud(
     *left_top_y += h + 7.0;
 
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xE20A_0D14);
+        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD41B_273E);
         draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
     } else {
-        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
     }
     draw.fill([x, y + 5.0, 2.0, h - 10.0], with_alpha(theme.accent, 0xFF));
@@ -2349,10 +2349,10 @@ fn draw_path_bot_hud(
     *top_center_y += h + 5.0;
 
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE20A_0D14);
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xD41B_273E);
         draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
     } else {
-        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, h], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
     }
     draw.fill([x, y + 4.0, 2.0, h - 8.0], with_alpha(theme.accent, 0xFF));
@@ -2412,7 +2412,7 @@ fn draw_ping_hud(
     *left_top_y += h + 5.0;
 
     let dot_col = if ms <= 60 { 0xFF34_D399 } else if ms <= 130 { 0xFFF5_9E0B } else { 0xFFFB_7185 };
-    draw.fill([x, y, w, h], 0xE00A_0D14);
+    draw.fill([x, y, w, h], 0xD21B_273E);
     draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
     draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
     draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
@@ -2465,10 +2465,10 @@ fn draw_sound_locator_hud(
     let x = (sw - w) * 0.5;
     let y = (sh - 104.0).max(24.0);
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, 19.0, 4.0, 0xE20A_0D14);
+        draw_rounded_rect(draw, x, y, w, 19.0, 4.0, 0xD41B_273E);
         draw_rounded_border(draw, x, y, w, 19.0, 4.0, 0.9, with_alpha(theme.accent, 0x66));
     } else {
-        draw.fill([x, y, w, 19.0], 0xE20A_0D14);
+        draw.fill([x, y, w, 19.0], 0xD41B_273E);
         draw.fill([x, y, w, 1.0], with_alpha(theme.accent, 0x66));
     }
     draw.styled_text_scaled(&msg, [x + 9.0, y + 4.5], 0xFFF1_F5F9, 0.80, false);
@@ -2521,7 +2521,7 @@ fn draw_diagnostics_dock(
     record_hud_rect("diagnostics_dock", "Tanılama Paneli", [x, y, w, h]);
     *left_top_y += h + 7.0;
 
-    draw.fill([x, y, w, h], 0xE00A_0D14);
+    draw.fill([x, y, w, h], 0xD21B_273E);
     draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
     draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
     draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
@@ -3179,7 +3179,7 @@ fn draw_hud_card(
         return;
     }
 
-    draw.fill([x, y, w, h], 0xE20A_0D14);
+    draw.fill([x, y, w, h], 0xD41B_273E);
     draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
     draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
     draw.fill([x, y, 1.0, h], 0x18FF_FFFF);
@@ -3260,13 +3260,13 @@ fn draw_array_list(
         let txt_a = (255.0 * prog) as u8;
 
         if prism_intensity > 0.02 {
-            draw_rounded_rect(draw, x, y, box_w, row_h, 3.5, with_alpha(0x000B_0D12, bg_a));
+            draw_rounded_rect(draw, x, y, box_w, row_h, 3.5, with_alpha(0x001B_273E, bg_a));
             draw.fill([x + box_w - 2.0, y + 1.5, 2.0, (row_h - 3.0).max(1.0)], with_alpha(row_accent, txt_a));
             if idx == 0 {
                 draw.fill([x + 3.0, y, (box_w - 6.0).max(0.0), 1.0], with_alpha(0x00FF_FFFF, (26.0 * prog) as u8));
             }
         } else {
-            draw.fill([x, y, box_w, row_h], with_alpha(0x000B_0D12, bg_a));
+            draw.fill([x, y, box_w, row_h], with_alpha(0x001B_273E, bg_a));
             draw.fill([x + box_w - 2.0, y, 2.0, row_h], with_alpha(row_accent, txt_a));
         }
         if prog > 0.35 {
@@ -3349,13 +3349,13 @@ fn draw_key_box(
             draw_rounded_rect(draw, x, y, w, h, r, with_alpha(theme.accent, 0xE6));
             draw_rounded_border(draw, x, y, w, h, r, 1.0, 0x55FF_FFFF);
         } else {
-            draw_rounded_rect(draw, x, y, w, h, r, 0xDC0A_0D14);
+            draw_rounded_rect(draw, x, y, w, h, r, 0xD01B_273E);
             draw_rounded_border(draw, x, y, w, h, r, 1.0, 0x22FF_FFFF);
         }
     } else if pressed {
         draw.fill([x, y, w, h], with_alpha(theme.accent, 0xEE));
     } else {
-        draw.fill([x, y, w, h], 0xDC0A_0D14);
+        draw.fill([x, y, w, h], 0xD01B_273E);
         draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
     }
@@ -4063,7 +4063,7 @@ fn draw_nametags(
 
         // Sleek Dark Smoked-Obsidian Card Shell (crisp 5px radius, subtle shadow & architectural rim)
         draw_rounded_rect(draw, tx - 1.0, ty + 1.0, card_w + 2.0, card_h + 1.0, 5.5, 0x5500_0000);
-        draw_rounded_rect(draw, tx, ty, card_w, card_h, 5.0, 0xE40B_1017);
+        draw_rounded_rect(draw, tx, ty, card_w, card_h, 5.0, 0xD61B_273E);
         draw_rounded_border(draw, tx, ty, card_w, card_h, 5.0, 1.0, 0x26FF_FFFF);
 
         let pad_x = 8.0 * card_scale;
@@ -4548,7 +4548,7 @@ fn draw_notifications(
         }
 
         if prism_intensity > 0.02 {
-            draw_rounded_rect(draw, x, y, w, toast_h, 4.5, with_alpha(0x000A_0D14, bg_alpha));
+            draw_rounded_rect(draw, x, y, w, toast_h, 4.5, with_alpha(0x001B_273E, bg_alpha));
             draw_rounded_border(draw, x, y, w, toast_h, 4.5, 1.0, with_alpha(0x00FF_FFFF, (36.0 * fade) as u8));
             draw.fill([x, y + 3.0, 2.0, toast_h - 6.0], with_alpha(theme.accent, accent_alpha));
             let prog_w = ((w - 8.0) * progress).max(0.0);
@@ -4556,7 +4556,7 @@ fn draw_notifications(
                 draw.fill([x + 4.0, y + toast_h - 2.0, prog_w, 1.5], with_alpha(theme.accent, accent_alpha));
             }
         } else {
-            draw.fill([x, y, w, toast_h], with_alpha(0x000A_0D14, bg_alpha));
+            draw.fill([x, y, w, toast_h], with_alpha(0x001B_273E, bg_alpha));
             draw.fill([x, y, w, 1.0], with_alpha(0x00FF_FFFF, (32.0 * fade) as u8));
             draw.fill([x, y, 2.0, toast_h], with_alpha(theme.accent, accent_alpha));
             draw.fill(

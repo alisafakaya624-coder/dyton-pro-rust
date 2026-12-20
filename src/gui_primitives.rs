@@ -76,13 +76,13 @@ pub fn darken(argb: u32, amount: f32) -> u32 {
 #[inline]
 fn corner_segments(radius: f32) -> usize {
     if radius <= 3.0 {
-        3
-    } else if radius <= 6.5 {
-        4
-    } else if radius <= 11.0 {
         6
+    } else if radius <= 7.0 {
+        10
+    } else if radius <= 12.0 {
+        14
     } else {
-        8
+        18
     }
 }
 
@@ -170,8 +170,8 @@ fn draw_rounded_rect_with_segs(
 // 1. Rounded Rectangles & Gradients
 // ============================================================================
 
-/// Draws a smooth anti-aliased rounded rectangle using diagonal corner chords (`draw.quad`)
-/// and a fast solid core (`draw.fill`) with zero alpha-overlap seams.
+/// Draws a smooth anti-aliased rounded rectangle using high-segment corner chords
+/// plus a 0.65px subpixel outer feather ring (eliminates jagged stair-stepping without MSAA).
 pub fn draw_rounded_rect(
     draw: &mut dyn DrawContext,
     x: f32,
@@ -186,7 +186,23 @@ pub fn draw_rounded_rect(
     } else {
         0.0
     };
-    draw_rounded_rect_with_segs(draw, x, y, w, h, r, argb, corner_segments(r));
+    let segs = corner_segments(r);
+    let a = (argb >> 24) & 0xFF;
+    if r >= 2.5 && a >= 48 && w >= 12.0 && h >= 12.0 {
+        let aa_col = with_alpha(argb, ((a as f32) * 0.34).round().clamp(4.0, 92.0) as u8);
+        draw_rounded_border_segs(
+            draw,
+            x - 0.5,
+            y - 0.5,
+            w + 1.0,
+            h + 1.0,
+            r + 0.5,
+            0.65,
+            aa_col,
+            segs,
+        );
+    }
+    draw_rounded_rect_with_segs(draw, x, y, w, h, r, argb, segs);
 }
 
 /// Draws a vertical gradient inside a smooth rounded rectangle.
@@ -295,6 +311,21 @@ pub fn draw_rounded_border(
     thickness: f32,
     argb: u32,
 ) {
+    draw_rounded_border_segs(draw, x, y, w, h, radius, thickness, argb, corner_segments(radius));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_rounded_border_segs(
+    draw: &mut dyn DrawContext,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    thickness: f32,
+    argb: u32,
+    segs: usize,
+) {
     if !is_valid_rect(x, y, w, h) || !thickness.is_finite() || (argb >> 24) == 0 {
         return;
     }
@@ -316,7 +347,7 @@ pub fn draw_rounded_border(
         return;
     }
 
-    let segs = corner_segments(r_out);
+    let segs = segs.max(4);
     let r_in = (r_out - t).max(0.0);
 
     // 4 corner arc rings (clockwise in screen space: +x right, +y down)
@@ -501,12 +532,17 @@ pub fn draw_rounded_shadow(
 // 3. Circles & Ambient Radial Glows
 // ============================================================================
 
-/// Draws a smooth anti-aliased filled circle using horizontal trapezoidal strips.
+/// Draws a smooth anti-aliased filled circle with subpixel outer AA halo (zero jagged edges).
 pub fn draw_circle(draw: &mut dyn DrawContext, cx: f32, cy: f32, r: f32, argb: u32) {
     if !is_valid_point(cx, cy) || !r.is_finite() || r < 0.4 || (argb >> 24) == 0 {
         return;
     }
-    let segs = corner_segments(r);
+    let segs = corner_segments(r).max(8);
+    let a = (argb >> 24) & 0xFF;
+    if r >= 2.0 && a >= 48 {
+        let aa = with_alpha(argb, ((a as f32) * 0.34).round().clamp(4.0, 92.0) as u8);
+        draw_circle_outline(draw, cx, cy, r + 0.45, 0.6, aa);
+    }
     draw_rounded_rect_with_segs(draw, cx - r, cy - r, r * 2.0, r * 2.0, r, argb, segs);
 }
 
@@ -939,23 +975,22 @@ pub fn draw_prism_liquid_panel(
     // 1. Tight subtle elevation shadow (clean depth without muddy haze)
     draw_rounded_shadow(draw, x, y, w, h, r, 3.0, 1.5, 48, a_mul);
 
-    // 2. High-contrast matte Smoked-Obsidian glass surface (crisp text readability over bright skies)
-    let _ = (secondary_accent, time_sec);
-    let glass_top = scale_alpha(with_alpha(darken(bg, 0.36), 0xE2), a_mul);
-    let glass_bot = scale_alpha(with_alpha(darken(bg, 0.52), 0xEC), a_mul);
+    // 2. Luminous non-black Frosted Slate-Navy Glass surface (NEVER pitch black!)
+    let _ = (secondary_accent, time_sec, bg);
+    let glass_top = scale_alpha(0xD01D_2A42, a_mul);
+    let glass_bot = scale_alpha(0xDA16_2136, a_mul);
     draw_rounded_rect_gradient(draw, x, y, w, h, r, glass_top, glass_bot);
 
-    // 3. Subtle 1px top inner specular highlight + whisper-thin accent edge
+    // 3. Crisp 1px top inner glass reflection
     if eff > 0.02 && w > r * 2.0 + 4.0 {
-        let hi_a = (20.0 + 16.0 * eff).min(46.0) as u8;
         draw.fill(
             [x + r, y + 0.5, (w - r * 2.0).max(0.0), 1.0],
-            scale_alpha(with_alpha(0x00FF_FFFF, hi_a), a_mul),
+            scale_alpha(0x2EFF_FFFF, a_mul),
         );
     }
 
-    // 4. Razor-sharp 1px architectural hairline border (subtle accent whisper, zero rainbow noise)
-    let border_col = lerp_color(0x20FF_FFFF, with_alpha(accent, 0x4C), (eff * 0.35).clamp(0.0, 0.55));
+    // 4. Clean 1px frosted glass border
+    let border_col = lerp_color(0x2EFF_FFFF, with_alpha(accent, 0x66), (eff * 0.35).clamp(0.0, 0.55));
     draw_rounded_border(draw, x, y, w, h, r, 1.0, scale_alpha(border_col, a_mul));
 }
 
@@ -1720,7 +1755,7 @@ mod tests {
 
         let total = draw.fills + draw.gradients + draw.quads;
         assert!(
-            total > 100 && total < 1000,
+            total > 100 && total < 2200,
             "unexpected primitive count: {total}"
         );
         assert_eq!(draw.clip_depth, 0, "unbalanced push_clip/pop_clip");

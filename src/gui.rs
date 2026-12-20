@@ -46,34 +46,35 @@ pub const COLOR_SWATCHES: [u32; 8] = [
     0xFFA8_55F7,
 ];
 
-/// Primary 4 pro esports accent swatches shown in the floating ClickGUI top bar.
-const PRO_THEME_SWATCHES: [(&str, u32); 4] = [
-    ("arctic_white", 0xFFF8_FAFC),
-    ("solar_orange", 0xFFFF_7A1A),
-    ("cobalt_blue", 0xFF3B_82F6),
-    ("crimson", 0xFFEF_4444),
-];
-
-/// Two clean 5-column pages covering all 11 categories (200 modules total).
-const COLUMN_PAGES: [[(&str, ModuleCategory, &[ModuleCategory]); 5]; 2] = [
-    [
-        ("Combat", ModuleCategory::Combat, &[ModuleCategory::Combat]),
-        ("Movement", ModuleCategory::Movement, &[ModuleCategory::Movement]),
-        ("Render", ModuleCategory::Render, &[ModuleCategory::Render]),
-        ("Player", ModuleCategory::Player, &[ModuleCategory::Player]),
-        ("Misc", ModuleCategory::Misc, &[ModuleCategory::Misc]),
-    ],
-    [
-        ("VFX", ModuleCategory::Vfx, &[ModuleCategory::Vfx]),
-        ("World", ModuleCategory::World, &[ModuleCategory::World]),
-        ("HUD", ModuleCategory::Hud, &[ModuleCategory::Hud]),
-        ("UI", ModuleCategory::Ui, &[ModuleCategory::Ui]),
-        (
-            "System",
+/// Single unified 5-column layout covering ALL 200 modules (zero page switching, zero clutter).
+/// Each column carries its own authoritative pro esports header accent (Red / Blue / Orange / White).
+const UNIFIED_COLUMNS: [(&str, ModuleCategory, u32, &[ModuleCategory]); 5] = [
+    ("Combat", ModuleCategory::Combat, 0xFFEF_4444, &[ModuleCategory::Combat]),
+    ("Movement", ModuleCategory::Movement, 0xFF3B_82F6, &[ModuleCategory::Movement]),
+    (
+        "Render",
+        ModuleCategory::Render,
+        0xFFFF_7A1A,
+        &[ModuleCategory::Render, ModuleCategory::Vfx],
+    ),
+    (
+        "Player",
+        ModuleCategory::Player,
+        0xFFF8_FAFC,
+        &[ModuleCategory::Player, ModuleCategory::World],
+    ),
+    (
+        "Client",
+        ModuleCategory::Hud,
+        0xFF60_A5FA,
+        &[
+            ModuleCategory::Hud,
+            ModuleCategory::Misc,
+            ModuleCategory::Ui,
             ModuleCategory::Config,
-            &[ModuleCategory::Config, ModuleCategory::Diagnostics],
-        ),
-    ],
+            ModuleCategory::Diagnostics,
+        ],
+    ),
 ];
 
 // ============================================================================
@@ -525,7 +526,7 @@ impl UiRuntime {
     }
 }
 
-/// Complete 5-Column Animated Dropdown ClickGUI layout (floating search pill + 5 columns).
+/// Complete 5-Column Frosted Glass ClickGUI layout (one single floating search bar + 5 unified columns).
 #[derive(Debug, Clone)]
 pub struct ColumnLayout {
     pub screen_w: f32,
@@ -533,84 +534,43 @@ pub struct ColumnLayout {
     pub top_bar: Rect,
     pub search_rect: Rect,
     pub search_clear_rect: Rect,
-    pub page_rects: [Rect; 2],
-    pub swatch_rects: [Rect; 4],
-    pub hud_rect: Rect,
-    pub build_rect: Rect,
-    pub close_rect: Rect,
     pub cols: [Rect; 5],
     pub col_headers: [Rect; 5],
     pub col_viewports: [Rect; 5],
     pub studio_win: Rect,
 }
 
-/// Computes the responsive 5-column floating dropdown ClickGUI geometry for any screen resolution.
+/// Computes the responsive unified 5-column frosted-glass ClickGUI geometry for any resolution.
 pub fn compute_column_layout(screen_w: f32, screen_h: f32, open_t: f32) -> ColumnLayout {
     let sw = if screen_w.is_finite() && screen_w >= 320.0 { screen_w } else { 854.0 };
     let sh = if screen_h.is_finite() && screen_h >= 200.0 { screen_h } else { 480.0 };
     let open_t = open_t.clamp(0.0, 1.0);
     let slide = (1.0 - ease_out_cubic(open_t)) * 10.0;
 
-    let total_w = safe_clamp(sw * 0.90, 308.0, 840.0).min((sw - 12.0).max(300.0));
+    let total_w = safe_clamp(sw * 0.90, 308.0, 860.0).min((sw - 12.0).max(300.0));
     let left_x = ((sw - total_w) * 0.5).floor().max(6.0);
 
-    // Floating minimal top bar (Search + Core/More + 4 Pro Color Dots + HUD + Build + X)
+    // ONE single clean floating search bar (zero tabs, zero extra button clutter)
     let bar_h = 26.0_f32;
+    let bar_w = safe_clamp(total_w * 0.52, 180.0, 380.0).min(total_w);
+    let bar_x = ((sw - bar_w) * 0.5).floor().max(6.0);
     let bar_y = safe_clamp(12.0 + slide * 0.5, 4.0, (sh - bar_h - 40.0).max(4.0));
-    let top_bar = Rect::new(left_x, bar_y, total_w, bar_h);
-
-    let compact = total_w < 480.0;
-    let close_w = 20.0;
-    let close_rect = Rect::new(top_bar.right() - close_w - 4.0, bar_y + 3.0, close_w, 20.0);
-
-    let build_w = if compact { 34.0 } else { 42.0 };
-    let build_rect = Rect::new(close_rect.x - build_w - 4.0, bar_y + 3.0, build_w, 20.0);
-
-    let hud_w = if compact { 30.0 } else { 36.0 };
-    let hud_rect = Rect::new(build_rect.x - hud_w - 4.0, bar_y + 3.0, hud_w, 20.0);
-
-    // 4 Pro accent color dots (White, Orange, Blue, Red)
-    let dot_sz = 12.0;
-    let dot_gap = if compact { 3.0 } else { 5.0 };
-    let dots_w = 4.0 * dot_sz + 3.0 * dot_gap;
-    let dots_start_x = hud_rect.x - dots_w - 8.0;
-    let mut swatch_rects = [Rect::default(); 4];
-    for (i, slot) in swatch_rects.iter_mut().enumerate() {
-        *slot = Rect::new(
-            dots_start_x + i as f32 * (dot_sz + dot_gap),
-            bar_y + (bar_h - dot_sz) * 0.5,
-            dot_sz,
-            dot_sz,
-        );
-    }
-
-    // Core / More 2-page toggle
-    let page_w = if compact { 34.0 } else { 44.0 };
-    let page_gap = 2.0;
-    let pages_total_w = page_w * 2.0 + page_gap;
-    let pages_x = (dots_start_x - pages_total_w - 8.0).max(top_bar.x + 80.0);
-    let page_rects = [
-        Rect::new(pages_x, bar_y + 3.5, page_w, 19.0),
-        Rect::new(pages_x + page_w + page_gap, bar_y + 3.5, page_w, 19.0),
-    ];
-
-    let search_x = top_bar.x + 4.0;
-    let search_w = (pages_x - search_x - 8.0).max(40.0);
-    let search_rect = Rect::new(search_x, bar_y + 3.0, search_w, 20.0);
+    let top_bar = Rect::new(bar_x, bar_y, bar_w, bar_h);
+    let search_rect = top_bar;
     let search_clear_rect = Rect::new(
-        (search_rect.right() - 16.0).max(search_rect.x),
-        search_rect.y + 1.0,
-        15.0_f32.min(search_rect.w),
-        search_rect.h - 2.0,
+        (search_rect.right() - 22.0).max(search_rect.x),
+        search_rect.y + 2.0,
+        20.0_f32.min(search_rect.w),
+        search_rect.h - 4.0,
     );
 
-    // 5 floating vertical columns
-    let col_gap = if total_w < 460.0 { 4.0 } else { 9.0 };
+    // 5 floating vertical frosted-glass columns
+    let col_gap = if total_w < 460.0 { 4.0 } else { 10.0 };
     let col_w = ((total_w - col_gap * 4.0) / 5.0).floor().max(56.0);
-    let col_y = top_bar.bottom() + 9.0;
-    let col_h = safe_clamp(sh - col_y - 12.0, 120.0, 446.0);
-    let hdr_h = 28.0_f32;
-    let pad = 4.0_f32;
+    let col_y = top_bar.bottom() + 10.0;
+    let col_h = safe_clamp(sh - col_y - 12.0, 120.0, 456.0);
+    let hdr_h = 30.0_f32;
+    let pad = 5.0_f32;
 
     let mut cols = [Rect::default(); 5];
     let mut col_headers = [Rect::default(); 5];
@@ -621,9 +581,9 @@ pub fn compute_column_layout(screen_w: f32, screen_h: f32, open_t: f32) -> Colum
         col_headers[i] = Rect::new(cx, col_y, col_w, hdr_h);
         col_viewports[i] = Rect::new(
             cx + pad,
-            col_y + hdr_h + 4.0,
+            col_y + hdr_h + 5.0,
             (col_w - pad * 2.0).max(40.0),
-            (col_h - hdr_h - 8.0).max(40.0),
+            (col_h - hdr_h - 10.0).max(40.0),
         );
     }
 
@@ -635,11 +595,6 @@ pub fn compute_column_layout(screen_w: f32, screen_h: f32, open_t: f32) -> Colum
         top_bar,
         search_rect,
         search_clear_rect,
-        page_rects,
-        swatch_rects,
-        hud_rect,
-        build_rect,
-        close_rect,
         cols,
         col_headers,
         col_viewports,
@@ -647,93 +602,47 @@ pub fn compute_column_layout(screen_w: f32, screen_h: f32, open_t: f32) -> Colum
     }
 }
 
-/// Returns module indices belonging to column `col_idx` on `page` (or filtered by live search).
-fn column_module_indices(state: &DytonState, page: usize, col_idx: usize) -> Vec<usize> {
+/// Returns module indices belonging to unified column `col_idx` (filtered by live search if typed).
+fn column_module_indices(state: &DytonState, _page: usize, col_idx: usize) -> Vec<usize> {
     let query = fold_turkish_lower(state.gui.search_query.trim());
-    let cats = COLUMN_PAGES[page.min(1)][col_idx.min(4)].2;
-    if query.is_empty() {
-        state
-            .modules
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| cats.contains(&m.category))
-            .map(|(i, _)| i)
-            .collect()
-    } else {
-        // When searching, route ALL 200 matching modules into the 5 columns so results are visible immediately!
-        state
-            .modules
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| {
-                let matches_q = fold_turkish_lower(m.id).contains(&query)
-                    || fold_turkish_lower(m.name).contains(&query)
-                    || fold_turkish_lower(m.description).contains(&query)
-                    || fold_turkish_lower(m.category.display_name()).contains(&query);
-                if !matches_q {
-                    return false;
-                }
-                let bucket = match m.category {
-                    ModuleCategory::Combat => 0,
-                    ModuleCategory::Movement => 1,
-                    ModuleCategory::Render | ModuleCategory::Vfx => 2,
-                    ModuleCategory::Player | ModuleCategory::World => 3,
-                    ModuleCategory::Misc
-                    | ModuleCategory::Hud
-                    | ModuleCategory::Ui
-                    | ModuleCategory::Config
-                    | ModuleCategory::Diagnostics => 4,
-                };
-                bucket == col_idx
-            })
-            .map(|(i, _)| i)
-            .collect()
-    }
+    let cats = UNIFIED_COLUMNS[col_idx.min(4)].3;
+    state
+        .modules
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            if !cats.contains(&m.category) {
+                return false;
+            }
+            if query.is_empty() {
+                return true;
+            }
+            fold_turkish_lower(m.id).contains(&query)
+                || fold_turkish_lower(m.name).contains(&query)
+                || fold_turkish_lower(m.description).contains(&query)
+                || fold_turkish_lower(m.category.display_name()).contains(&query)
+        })
+        .map(|(i, _)| i)
+        .collect()
 }
 
-/// Computes wrapped inline option rows inside a Mode/Enum inset box of width `box_w`.
-fn enum_inline_rows(options: &[&'static str], box_w: f32) -> Vec<Vec<(usize, &'static str, f32)>> {
-    let avail = (box_w - 8.0).max(24.0);
-    let mut rows: Vec<Vec<(usize, &'static str, f32)>> = Vec::new();
-    let mut cur: Vec<(usize, &'static str, f32)> = Vec::new();
-    let mut cur_w = 0.0_f32;
-    for (idx, &opt) in options.iter().enumerate() {
-        let est_w = (opt.chars().count() as f32 * 4.4 + 6.0).min(avail);
-        if !cur.is_empty() && cur_w + est_w + 3.0 > avail {
-            rows.push(cur);
-            cur = Vec::new();
-            cur_w = 0.0;
-        }
-        cur.push((idx, opt, est_w));
-        cur_w += est_w + 3.0;
-    }
-    if !cur.is_empty() {
-        rows.push(cur);
-    }
-    rows
-}
-
-/// Height of a single inline setting inside an expanded column module.
-fn inline_setting_height(value: &SettingValue, inner_w: f32) -> f32 {
+/// Height of a single inline setting inside an expanded column module (single clean choice per row).
+fn inline_setting_height(value: &SettingValue, _inner_w: f32) -> f32 {
     match value {
-        SettingValue::Bool(_) => 15.0,
-        SettingValue::Float { .. } | SettingValue::Int { .. } => 23.0,
-        SettingValue::Enum { options, .. } => {
-            let rows = enum_inline_rows(options, inner_w).len().max(1);
-            11.0 + (rows as f32) * 12.0 + 6.0
-        }
-        SettingValue::Color(_) => 20.0,
+        SettingValue::Bool(_) => 17.0,
+        SettingValue::Float { .. } | SettingValue::Int { .. } => 25.0,
+        SettingValue::Enum { .. } => 19.0,
+        SettingValue::Color(_) => 22.0,
     }
 }
 
 /// Full expanded height of all inline settings + Bind row for a module inside a column.
 fn inline_module_settings_height(module: &ModuleEntry, inner_w: f32) -> f32 {
-    let mut h = 5.0_f32;
+    let mut h = 6.0_f32;
     for s in &module.settings {
         h += inline_setting_height(&s.value, inner_w) + 3.0;
     }
-    // Minimal Bind row at the bottom
-    h += 17.0 + 4.0;
+    h += 18.0 + 4.0;
     h
 }
 
@@ -744,8 +653,8 @@ fn column_content_height(
     col_inner_w: f32,
     expand_anims: &HashMap<&'static str, f32>,
 ) -> f32 {
-    let row_h = 22.0_f32;
-    let gap = 4.0_f32;
+    let row_h = 24.0_f32;
+    let gap = 4.5_f32;
     let inner_w = (col_inner_w - 10.0).max(36.0);
     let mut total = 0.0_f32;
     for (i, &mi) in indices.iter().enumerate() {
@@ -1582,99 +1491,25 @@ pub fn handle_mouse_button_pre(
         return Flow::Cancel;
     }
 
-    // Top bar interactions
+    // Single floating search bar interaction (zero extra tabs or clutter buttons!)
     if cl.top_bar.contains(mx, my) {
         state.gui.binding_module = None;
-
-        if event.button == 0 && cl.close_rect.contains(mx, my) {
-            close_click_gui(state, now_ms);
-            event.cancelled = true;
-            return Flow::Cancel;
-        }
-
-        if cl.search_rect.contains(mx, my) {
-            if event.button == 0 {
-                if !state.gui.search_query.is_empty() && cl.search_clear_rect.contains(mx, my) {
-                    state.gui.search_query.clear();
-                    if let Ok(mut rt) = ui_runtime().lock() {
-                        rt.reset_grid_scroll();
-                    }
-                } else {
-                    state.gui.search_focused = true;
-                }
-            } else if event.button == 1 {
-                state.gui.search_query.clear();
-                state.gui.search_focused = false;
-                if let Ok(mut rt) = ui_runtime().lock() {
-                    rt.reset_grid_scroll();
-                }
-            }
-            event.cancelled = true;
-            return Flow::Cancel;
-        } else if event.button == 0 {
-            state.gui.search_focused = false;
-        }
-
-        // Core / More 2-page toggle
         if event.button == 0 {
-            for (pi, prect) in cl.page_rects.iter().enumerate() {
-                if prect.contains(mx, my) {
-                    state.gui.schematic_browser_open = false;
-                    if let Ok(mut rt) = ui_runtime().lock() {
-                        rt.col_page = pi;
-                        rt.col_target_scroll = [0.0; 5];
-                    }
-                    event.cancelled = true;
-                    return Flow::Cancel;
-                }
-            }
-            // 4 Pro accent color swatches (White / Orange / Blue / Red)
-            for (si, srect) in cl.swatch_rects.iter().enumerate() {
-                if srect.contains(mx, my) {
-                    if let Some(&(tid, _)) = PRO_THEME_SWATCHES.get(si) {
-                        if state.set_theme(tid) {
-                            persist_now(state);
-                        }
-                    }
-                    event.cancelled = true;
-                    return Flow::Cancel;
-                }
-            }
-        }
-
-        // [HUD] toggle button (RMB resets all HUD positions)
-        if (event.button == 0 || event.button == 1) && cl.hud_rect.contains(mx, my) {
-            if event.button == 0 {
-                if state.toggle_module("hud_editor", now_ms).is_some() {
-                    persist_now(state);
-                }
-            } else {
-                state.hud_offsets.clear();
-                state.push_notification("HUD positions reset", now_ms);
-                persist_now(state);
-            }
-            event.cancelled = true;
-            return Flow::Cancel;
-        }
-
-        // [Build] Schematic Studio toggle button
-        if (event.button == 0 || event.button == 1) && cl.build_rect.contains(mx, my) {
-            if event.button == 0 {
-                state.gui.schematic_browser_open = !state.gui.schematic_browser_open;
-                if state.gui.schematic_browser_open {
-                    crate::features::schematic_catalog::ensure_initialized();
-                }
+            if !state.gui.search_query.is_empty() && cl.search_clear_rect.contains(mx, my) {
+                state.gui.search_query.clear();
                 if let Ok(mut rt) = ui_runtime().lock() {
                     rt.reset_grid_scroll();
                 }
             } else {
-                let n = crate::features::schematic_catalog::refresh_local_catalog();
-                state.push_notification(format!("Schematics refreshed ({n})"), now_ms);
+                state.gui.search_focused = true;
             }
-            event.cancelled = true;
-            return Flow::Cancel;
+        } else if event.button == 1 {
+            state.gui.search_query.clear();
+            state.gui.search_focused = false;
+            if let Ok(mut rt) = ui_runtime().lock() {
+                rt.reset_grid_scroll();
+            }
         }
-
         event.cancelled = true;
         return Flow::Cancel;
     }
@@ -1683,7 +1518,7 @@ pub fn handle_mouse_button_pre(
         state.gui.search_focused = false;
     }
 
-    // Schematic Studio mode when opened via [Build] or `/dy build gui`
+    // Schematic Studio mode when opened via `/dy build gui`
     if state.gui.schematic_browser_open && cl.studio_win.contains(mx, my) {
         if event.button == 0 {
             let pos = read_player_pos(host, state);
@@ -1707,8 +1542,8 @@ pub fn handle_mouse_button_pre(
         }
         let indices = column_module_indices(state, col_page, col_i);
         let scroll = col_scrolls[col_i];
-        let row_h = 22.0_f32;
-        let gap = 4.0_f32;
+        let row_h = 24.0_f32;
+        let gap = 4.5_f32;
         let inner_w = (vp.w - 10.0).max(36.0);
         let mut cur_y = vp.y - scroll;
 
@@ -1833,38 +1668,14 @@ fn handle_inline_settings_click(
                         changed = true;
                     }
                 }
-                SettingValue::Enum { value, options } => {
+                SettingValue::Enum { options, .. } => {
                     if !options.is_empty() {
-                        let box_r = Rect::new(row.x, row.y + 11.0, row.w, (row.h - 11.0).max(12.0));
-                        let mut picked = false;
-                        if button == 0 && box_r.contains(mx, my) {
-                            let rows = enum_inline_rows(options, box_r.w);
-                            for (ri, r_items) in rows.iter().enumerate() {
-                                let oy = box_r.y + 3.0 + ri as f32 * 12.0;
-                                let mut ox = box_r.x + 4.0;
-                                for &(_, opt, ow) in r_items {
-                                    let or = Rect::new(ox, oy, ow, 11.0);
-                                    if or.contains(mx, my) {
-                                        *value = opt.to_string();
-                                        changed = true;
-                                        picked = true;
-                                        break;
-                                    }
-                                    ox += ow + 3.0;
-                                }
-                                if picked {
-                                    break;
-                                }
-                            }
+                        if button == 1 {
+                            setting.value.step_down();
+                        } else {
+                            setting.value.step_up();
                         }
-                        if !picked {
-                            if button == 1 {
-                                setting.value.step_down();
-                            } else {
-                                setting.value.step_up();
-                            }
-                            changed = true;
-                        }
+                        changed = true;
                     }
                 }
                 SettingValue::Color(c) => {
@@ -2343,23 +2154,33 @@ pub fn render_click_gui_frame(
             alpha_mul,
         );
     if !drew_custom_backdrop {
-        let dim_a = if state.is_enabled("blur_background") { 0x62 } else { 0x38 };
-        draw.fill([0.0, 0.0, sw, sh], scale_alpha(with_alpha(0x0005_070C, dim_a), alpha_mul));
+        // NEVER black: soft translucent cool steel-blue frosted glaze keeping live world bright!
+        let veil_a = if state.is_enabled("blur_background") { 0x1E } else { 0x0E };
+        draw.fill([0.0, 0.0, sw, sh], scale_alpha(with_alpha(0x001D_2E4A, veil_a), alpha_mul));
     }
 
-    // 2. Floating Minimal Top Bar (Search + Core/More + 4 Pro Swatches + HUD + Build + X)
-    draw_column_top_bar(draw, &cl, mx, my, now_ms, accent, anim.page, anim.page_pill_anim, alpha_mul, state);
+    // 2. Single Clean Floating Search Bar (zero extra choices/clutter!)
+    draw_column_top_bar(draw, &cl, mx, my, now_ms, accent, alpha_mul, state);
 
-    // 3. Either Full-Pane Schematic Studio OR 5 Floating Vertical Dropdown Columns!
+    // 3. Either Full-Pane Schematic Studio OR Unified 5 Floating Frosted-Glass Columns!
     if state.gui.schematic_browser_open {
         let compat = compute_layout(sw, sh, open_t, 0.0);
         let (entries, _, _, _, _) =
             crate::features::schematic_catalog::snapshot_for_gui(&state.gui.search_query);
         let studio = schematic_studio_area(&compat);
         let max_s = (entries.len() as f32 * 38.0 - (studio.h - 28.0).max(24.0)).max(0.0);
-        draw_rounded_shadow(draw, compat.win.x, compat.win.y, compat.win.w, compat.win.h, 8.0, 10.0, 3.0, 0x48, alpha_mul);
-        draw_rounded_rect(draw, compat.win.x, compat.win.y, compat.win.w, compat.win.h, 8.0, scale_alpha(0xEC0B_0D12, alpha_mul));
-        draw_rounded_border(draw, compat.win.x, compat.win.y, compat.win.w, compat.win.h, 8.0, 1.0, scale_alpha(0x18FF_FFFF, alpha_mul));
+        draw_rounded_shadow(draw, compat.win.x, compat.win.y, compat.win.w, compat.win.h, 9.0, 10.0, 3.0, 0x36, alpha_mul);
+        draw_rounded_rect_gradient(
+            draw,
+            compat.win.x,
+            compat.win.y,
+            compat.win.w,
+            compat.win.h,
+            9.0,
+            scale_alpha(0xD81C_273D, alpha_mul),
+            scale_alpha(0xE016_2034, alpha_mul),
+        );
+        draw_rounded_border(draw, compat.win.x, compat.win.y, compat.win.w, compat.win.h, 9.0, 1.0, scale_alpha(0x30FF_FFFF, alpha_mul));
         let mut dummy_hint = None;
         draw_schematic_studio(
             draw,
@@ -2457,7 +2278,7 @@ fn draw_hud_editor_overlay(
             tw,
             11.0,
             3.5,
-            scale_alpha(if is_dragged { with_alpha(accent, 0xEE) } else { 0xDC0B_0D12 }, alpha_mul),
+            scale_alpha(if is_dragged { with_alpha(accent, 0xEE) } else { 0xD01B_273E }, alpha_mul),
         );
         draw.styled_text_scaled(
             label,
@@ -2477,7 +2298,7 @@ fn draw_hud_editor_overlay(
     let bw = draw.styled_text_width_scaled(&banner, 0.78) + 16.0;
     let bx = ((cl.screen_w - bw) * 0.5).max(8.0);
     let by = (cl.screen_h - 22.0).max(40.0);
-    draw_rounded_rect(draw, bx, by, bw, 15.0, 5.0, scale_alpha(0xE60B_0D12, alpha_mul));
+    draw_rounded_rect(draw, bx, by, bw, 15.0, 5.0, scale_alpha(0xD41B_273E, alpha_mul));
     draw_rounded_border(draw, bx, by, bw, 15.0, 5.0, 1.0, scale_alpha(with_alpha(accent, 0x88), alpha_mul));
     draw.styled_text_scaled(&banner, [bx + 8.0, by + 4.0], scale_alpha(0xFFF1_F5F9, alpha_mul), 0.78, false);
 }
@@ -2637,8 +2458,8 @@ fn update_runtime_and_drags(
                     } else {
                         0.0
                     };
-                    let hdr = Rect::new(vp.x, cur_y, vp.w, 22.0);
-                    cur_y += 22.0 + extra + 4.0;
+                    let hdr = Rect::new(vp.x, cur_y, vp.w, 24.0);
+                    cur_y += 24.0 + extra + 4.5;
                     let target = if in_vp && hdr.contains(mx, my) { 1.0 } else { 0.0 };
                     let he = rt.card_hover_anim.entry(m.id).or_insert(0.0);
                     *he = smooth_approach(*he, target, dt_sec, 16.0, animated);
@@ -2957,7 +2778,7 @@ pub fn render_command_palette_frame(
     let alpha_mul = ease_out_cubic(open_t);
 
     // Subtle dimmed backdrop
-    draw.fill([0.0, 0.0, sw, sh], scale_alpha(0x6404_0710, alpha_mul));
+    draw.fill([0.0, 0.0, sw, sh], scale_alpha(0x201D_2E4A, alpha_mul));
 
     // Smoked obsidian glass card shell (clean Linear/Raycast style, zero neon rainbow)
     let _ = (accent2, time_sec);
@@ -2972,8 +2793,8 @@ pub fn render_command_palette_frame(
         pal.w,
         pal.h,
         radius,
-        scale_alpha(0xF20C_0F16, alpha_mul),
-        scale_alpha(0xF609_0B10, alpha_mul),
+        scale_alpha(0xDA1C_273D, alpha_mul),
+        scale_alpha(0xE016_2034, alpha_mul),
     );
     draw_rounded_border(
         draw,
@@ -2996,8 +2817,8 @@ pub fn render_command_palette_frame(
         draw,
         search_r,
         5.0,
-        scale_alpha(0xE808_0A0F, alpha_mul),
-        scale_alpha(0xEC07_090D, alpha_mul),
+        scale_alpha(0xCC22_304B, alpha_mul),
+        scale_alpha(0xD41B_273E, alpha_mul),
         scale_alpha(with_alpha(theme.accent, 0x99), alpha_mul),
     );
     draw.styled_text(
@@ -3285,65 +3106,67 @@ fn draw_column_top_bar(
     my: f32,
     now_ms: u64,
     accent: u32,
-    page: usize,
-    page_pill_anim: f32,
     alpha_mul: f32,
     state: &DytonState,
 ) {
-    let tb = cl.top_bar;
-    draw_rounded_shadow(draw, tb.x, tb.y, tb.w, tb.h, 7.0, 8.0, 2.5, 0x42, alpha_mul);
-    draw_rounded_rect(draw, tb.x, tb.y, tb.w, tb.h, 7.0, scale_alpha(0xEC0B_0D12, alpha_mul));
-    draw_rounded_border(draw, tb.x, tb.y, tb.w, tb.h, 7.0, 1.0, scale_alpha(0x18FF_FFFF, alpha_mul));
-
-    // Search input (Image 2 minimal style)
     let sr = cl.search_rect;
-    let sr_hov = sr.contains(mx, my);
-    if state.gui.search_focused || sr_hov {
-        draw_rounded_rect(
-            draw,
-            sr.x,
-            sr.y,
-            sr.w,
-            sr.h,
-            5.0,
-            scale_alpha(0xA012_151E, alpha_mul),
-        );
-        draw_rounded_border(
-            draw,
-            sr.x,
-            sr.y,
-            sr.w,
-            sr.h,
-            5.0,
-            1.0,
-            scale_alpha(
-                if state.gui.search_focused { with_alpha(accent, 0x99) } else { 0x22FF_FFFF },
-                alpha_mul,
-            ),
-        );
-    }
+    let hov = sr.contains(mx, my);
+    draw_rounded_shadow(draw, sr.x, sr.y, sr.w, sr.h, 8.0, 8.0, 2.5, 0x34, alpha_mul);
+    draw_rounded_rect_gradient(
+        draw,
+        sr.x,
+        sr.y,
+        sr.w,
+        sr.h,
+        8.0,
+        scale_alpha(if hov || state.gui.search_focused { 0xDC22_304B } else { 0xD21C_273D }, alpha_mul),
+        scale_alpha(if hov || state.gui.search_focused { 0xE21A_263E } else { 0xDC16_2034 }, alpha_mul),
+    );
+    draw.fill(
+        [sr.x + 10.0, sr.y + 0.5, (sr.w - 20.0).max(0.0), 1.0],
+        scale_alpha(0x28FF_FFFF, alpha_mul),
+    );
+    draw_rounded_border(
+        draw,
+        sr.x,
+        sr.y,
+        sr.w,
+        sr.h,
+        8.0,
+        1.0,
+        scale_alpha(
+            if state.gui.search_focused {
+                with_alpha(accent, 0xCC)
+            } else if hov {
+                0x44FF_FFFF
+            } else {
+                0x2CFF_FFFF
+            },
+            alpha_mul,
+        ),
+    );
 
     let mag_col = scale_alpha(
-        if state.gui.search_focused { accent } else { 0xFF7B_879C },
+        if state.gui.search_focused { accent } else { 0xFF94_A8C4 },
         alpha_mul,
     );
-    let mcx = sr.x + 10.0;
+    let mcx = sr.x + 13.0;
     let mcy = sr.y + sr.h * 0.5 - 0.6;
-    draw_circle_outline(draw, mcx, mcy, 3.0, 1.1, mag_col);
+    draw_circle_outline(draw, mcx, mcy, 3.2, 1.2, mag_col);
     draw.quad(
         [
-            [mcx + 1.9, mcy + 1.9],
-            [mcx + 2.7, mcy + 1.2],
-            [mcx + 4.9, mcy + 3.5],
-            [mcx + 4.1, mcy + 4.3],
+            [mcx + 2.0, mcy + 2.0],
+            [mcx + 2.9, mcy + 1.2],
+            [mcx + 5.2, mcy + 3.6],
+            [mcx + 4.3, mcy + 4.5],
         ],
         mag_col,
     );
 
-    let max_tw = (sr.w - 34.0).max(20.0);
+    let max_tw = (sr.w - 42.0).max(20.0);
     if state.gui.search_query.is_empty() && !state.gui.search_focused {
-        let ph = truncate_text(draw, "Search modules...", max_tw);
-        draw.styled_text_scaled(&ph, [sr.x + 19.0, sr.y + 6.0], scale_alpha(0xFF64_7084, alpha_mul), 0.90, false);
+        let ph = truncate_text(draw, "Search...", max_tw);
+        draw.styled_text(&ph, [sr.x + 24.0, sr.y + 8.5], scale_alpha(0xFF8C_A0BD, alpha_mul), false);
     } else {
         let blink = state.gui.search_focused && ((now_ms / 480) % 2 == 0);
         let q = if blink {
@@ -3352,172 +3175,18 @@ fn draw_column_top_bar(
             state.gui.search_query.clone()
         };
         let shown = truncate_text(draw, &q, max_tw);
-        draw.styled_text_scaled(&shown, [sr.x + 19.0, sr.y + 6.0], scale_alpha(0xFFF8_FAFC, alpha_mul), 0.90, false);
+        draw.styled_text(&shown, [sr.x + 24.0, sr.y + 8.5], scale_alpha(0xFFF8_FAFC, alpha_mul), false);
     }
     if !state.gui.search_query.is_empty() {
         let cr = cl.search_clear_rect;
         let ch = cr.contains(mx, my);
-        draw.styled_text_scaled(
+        draw.styled_text(
             "x",
-            [cr.x + 4.5, cr.y + 5.0],
-            scale_alpha(if ch { 0xFFEF_4444 } else { 0xFF8C_98AB }, alpha_mul),
-            0.88,
+            [cr.x + 6.0, cr.y + 6.5],
+            scale_alpha(if ch { 0xFFEF_4444 } else { 0xFFB0_C2DC }, alpha_mul),
             false,
         );
     }
-
-    // Core / More smooth gliding 2-page switch
-    let p0 = cl.page_rects[0];
-    let p1 = cl.page_rects[1];
-    let track = Rect::new(p0.x - 1.5, p0.y - 1.0, (p1.right() - p0.x) + 3.0, p0.h + 2.0);
-    draw_rounded_rect(draw, track.x, track.y, track.w, track.h, 5.0, scale_alpha(0xA008_0A0F, alpha_mul));
-    let glide_x = p0.x + (p1.x - p0.x) * page_pill_anim.clamp(0.0, 1.0);
-    draw_rounded_rect(
-        draw,
-        glide_x,
-        p0.y,
-        p0.w,
-        p0.h,
-        4.5,
-        scale_alpha(with_alpha(accent, 0x26), alpha_mul),
-    );
-    draw_rounded_border(
-        draw,
-        glide_x,
-        p0.y,
-        p0.w,
-        p0.h,
-        4.5,
-        1.0,
-        scale_alpha(with_alpha(accent, 0x88), alpha_mul),
-    );
-
-    let labels = ["Core", "More"];
-    for (pi, &pr) in cl.page_rects.iter().enumerate() {
-        let active = !state.gui.schematic_browser_open && page == pi;
-        let hov = pr.contains(mx, my);
-        let tw = draw.styled_text_width_scaled(labels[pi], 0.84);
-        let col = if active {
-            0xFFF8_FAFC
-        } else if hov {
-            0xFFCB_D5E1
-        } else {
-            0xFF6B_778C
-        };
-        draw.styled_text_scaled(
-            labels[pi],
-            [pr.x + (pr.w - tw) * 0.5, pr.y + 5.5],
-            scale_alpha(col, alpha_mul),
-            0.84,
-            false,
-        );
-    }
-
-    // 4 Pro Accent Swatches (White, Orange, Blue, Red)
-    let cur_tid = state.current_theme().id;
-    for (si, &swr) in cl.swatch_rects.iter().enumerate() {
-        let (tid, col) = PRO_THEME_SWATCHES[si];
-        let active = cur_tid == tid;
-        let hov = swr.contains(mx, my);
-        let cx = swr.x + swr.w * 0.5;
-        let cy = swr.y + swr.h * 0.5;
-        if active || hov {
-            draw_circle_outline(
-                draw,
-                cx,
-                cy,
-                5.4,
-                1.1,
-                scale_alpha(if active { 0xE8FF_FFFF } else { 0x66FF_FFFF }, alpha_mul),
-            );
-        }
-        draw_circle(draw, cx, cy, 3.6, scale_alpha(col, alpha_mul));
-    }
-
-    // [HUD] minimal button
-    let hr = cl.hud_rect;
-    let h_on = state.is_enabled("hud_editor");
-    let h_hov = hr.contains(mx, my);
-    draw_rounded_rect(
-        draw,
-        hr.x,
-        hr.y,
-        hr.w,
-        hr.h,
-        4.5,
-        scale_alpha(if h_on { with_alpha(accent, 0x2A) } else if h_hov { 0xA017_1C28 } else { 0x7011_151E }, alpha_mul),
-    );
-    draw_rounded_border(
-        draw,
-        hr.x,
-        hr.y,
-        hr.w,
-        hr.h,
-        4.5,
-        1.0,
-        scale_alpha(if h_on { with_alpha(accent, 0xAA) } else { 0x16FF_FFFF }, alpha_mul),
-    );
-    let hw = draw.styled_text_width_scaled("HUD", 0.80);
-    draw.styled_text_scaled(
-        "HUD",
-        [hr.x + (hr.w - hw) * 0.5, hr.y + 6.0],
-        scale_alpha(if h_on || h_hov { 0xFFF8_FAFC } else { 0xFF8C_98AB }, alpha_mul),
-        0.80,
-        false,
-    );
-
-    // [Build] minimal button
-    let br = cl.build_rect;
-    let b_on = state.gui.schematic_browser_open;
-    let b_hov = br.contains(mx, my);
-    draw_rounded_rect(
-        draw,
-        br.x,
-        br.y,
-        br.w,
-        br.h,
-        4.5,
-        scale_alpha(if b_on { with_alpha(accent, 0x2A) } else if b_hov { 0xA017_1C28 } else { 0x7011_151E }, alpha_mul),
-    );
-    draw_rounded_border(
-        draw,
-        br.x,
-        br.y,
-        br.w,
-        br.h,
-        4.5,
-        1.0,
-        scale_alpha(if b_on { with_alpha(accent, 0xAA) } else { 0x16FF_FFFF }, alpha_mul),
-    );
-    let bw = draw.styled_text_width_scaled("Build", 0.80);
-    draw.styled_text_scaled(
-        "Build",
-        [br.x + (br.w - bw) * 0.5, br.y + 6.0],
-        scale_alpha(if b_on || b_hov { 0xFFF8_FAFC } else { 0xFF8C_98AB }, alpha_mul),
-        0.80,
-        false,
-    );
-
-    // [x] close button
-    let cr = cl.close_rect;
-    let c_hov = cr.contains(mx, my);
-    draw_rounded_rect(
-        draw,
-        cr.x,
-        cr.y,
-        cr.w,
-        cr.h,
-        4.5,
-        scale_alpha(if c_hov { 0xD8EF_4444 } else { 0x7011_151E }, alpha_mul),
-    );
-    let xw = draw.styled_text_width_scaled("x", 0.86);
-    draw.styled_text_scaled(
-        "x",
-        [cr.x + (cr.w - xw) * 0.5, cr.y + 5.5],
-        scale_alpha(if c_hov { 0xFFFF_FFFF } else { 0xFF8C_98AB }, alpha_mul),
-        0.86,
-        false,
-    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3544,23 +3213,36 @@ fn draw_dropdown_column(
 
     let indices = column_module_indices(state, page, col_i);
     let content_h = column_content_height(state, &indices, vp.w, &anim.expand_anims);
-    // Shrink column cleanly when searching and only a few hits exist, while keeping clean min height
     let searching = !state.gui.search_query.trim().is_empty();
     if searching {
-        let fit_h = (hdr.h + 10.0 + content_h).clamp(64.0, col.h);
+        let fit_h = (hdr.h + 12.0 + content_h).clamp(64.0, col.h);
         col.h = fit_h;
-        vp.h = (col.h - hdr.h - 8.0).max(20.0);
+        vp.h = (col.h - hdr.h - 10.0).max(20.0);
     }
 
-    // Matte dark rounded column container (exact Image 1 aesthetic)
-    draw_rounded_shadow(draw, col.x, col.y, col.w, col.h, 8.0, 9.0, 3.0, 0x44, alpha_mul);
-    draw_rounded_rect(draw, col.x, col.y, col.w, col.h, 8.0, scale_alpha(0xEC0B_0D12, alpha_mul));
-    draw_rounded_border(draw, col.x, col.y, col.w, col.h, 8.0, 1.0, scale_alpha(0x16FF_FFFF, alpha_mul));
+    // Luminous non-black Frosted Slate-Navy Glass column shell (NEVER black!)
+    let (title, icon_cat, col_accent, _) = UNIFIED_COLUMNS[col_i.min(4)];
+    draw_rounded_shadow(draw, col.x, col.y, col.w, col.h, 9.0, 9.0, 3.0, 0x34, alpha_mul);
+    draw_rounded_rect_gradient(
+        draw,
+        col.x,
+        col.y,
+        col.w,
+        col.h,
+        9.0,
+        scale_alpha(0xD21C_273D, alpha_mul),
+        scale_alpha(0xDC16_2034, alpha_mul),
+    );
+    // Top glass highlight reflection + clean outer glass border
+    draw.fill(
+        [col.x + 10.0, col.y + 0.5, (col.w - 20.0).max(0.0), 1.0],
+        scale_alpha(0x2EFF_FFFF, alpha_mul),
+    );
+    draw_rounded_border(draw, col.x, col.y, col.w, col.h, 9.0, 1.0, scale_alpha(0x30FF_FFFF, alpha_mul));
 
-    // Column Header: Centered clean icon + Category Name
-    let (title, icon_cat, _) = COLUMN_PAGES[page.min(1)][col_i.min(4)];
+    // Column Header: Crisp icon (Red / Blue / Orange / White pro accent) + white Category Name
     let tw = draw.styled_text_width(title);
-    let icon_gap = 14.0;
+    let icon_gap = 15.0;
     let group_w = icon_gap + tw;
     let start_x = hdr.x + (hdr.w - group_w) * 0.5;
     draw_modern_category_icon(
@@ -3568,33 +3250,34 @@ fn draw_dropdown_column(
         icon_cat,
         start_x + 4.5,
         hdr.y + hdr.h * 0.5,
-        scale_alpha(accent, alpha_mul),
-        scale_alpha(with_alpha(accent, 0x99), alpha_mul),
+        scale_alpha(col_accent, alpha_mul),
+        scale_alpha(with_alpha(col_accent, 0xB8), alpha_mul),
     );
     draw.styled_text(
         title,
         [start_x + icon_gap, hdr.y + (hdr.h - 8.5) * 0.5],
-        scale_alpha(0xFFF3_F6FC, alpha_mul),
+        scale_alpha(0xFFFF_FFFF, alpha_mul),
         false,
     );
-    // Crisp 1px header hairline separator
+    // Clean header accent hairline
     draw.fill(
-        [col.x + 6.0, hdr.bottom(), (col.w - 12.0).max(0.0), 1.0],
-        scale_alpha(0x14FF_FFFF, alpha_mul),
+        [col.x + 8.0, hdr.bottom(), (col.w - 16.0).max(0.0), 1.0],
+        scale_alpha(0x22FF_FFFF, alpha_mul),
     );
 
     // Module List Viewport
     let clipped_col = safe_push_clip(draw, vp);
     let scroll = anim.col_scrolls[col_i];
-    let row_h = 22.0_f32;
-    let gap = 4.0_f32;
+    let row_h = 24.0_f32;
+    let gap = 4.5_f32;
     let inner_w = (vp.w - 10.0).max(36.0);
     let mut cur_y = vp.y - scroll;
 
-    // Detect if accent is near-white so active white theme still gets unmistakable contrast
-    let accent_is_white = ((accent >> 16) & 0xFF) > 225
-        && ((accent >> 8) & 0xFF) > 225
-        && (accent & 0xFF) > 225;
+    // Effective active highlight uses theme accent (or crisp column accent for visual balance)
+    let active_accent = accent;
+    let accent_is_white = ((active_accent >> 16) & 0xFF) > 225
+        && ((active_accent >> 8) & 0xFF) > 225
+        && (active_accent & 0xFF) > 225;
 
     for &mod_idx in &indices {
         let Some(m) = state.modules.get(mod_idx) else { continue };
@@ -3615,60 +3298,65 @@ fn draw_dropdown_column(
             continue;
         }
 
-        // Smooth animated module card fill & border
-        let base_bg = lerp_color(0xE012_151E, 0xE818_1C28, hov_t);
-        let active_tint = if accent_is_white { 0xEA20_2533 } else { lerp_color(0xE412_151E, with_alpha(accent, 0xE8), 0.16) };
-        let card_bg = lerp_color(base_bg, active_tint, tog_t);
+        // Smooth animated frosted steel-slate card (NEVER black!)
+        let base_bg = lerp_color(0xCC23_314A, 0xDC2D_3F5E, hov_t);
+        let active_bg = if accent_is_white {
+            0xE633_4768
+        } else {
+            lerp_color(0xD423_314A, with_alpha(active_accent, 0xEC), 0.34)
+        };
+        let card_bg = lerp_color(base_bg, active_bg, tog_t);
         let card_border = if extra_h > 2.0 {
-            lerp_color(0x1CFF_FFFF, with_alpha(accent, 0x77), tog_t.max(0.35))
+            lerp_color(0x36FF_FFFF, with_alpha(active_accent, 0xCC), tog_t.max(0.45))
         } else {
             lerp_color(
-                lerp_color(0x10FF_FFFF, 0x24FF_FFFF, hov_t),
-                with_alpha(accent, if accent_is_white { 0x66 } else { 0x58 }),
+                lerp_color(0x1EFF_FFFF, 0x38FF_FFFF, hov_t),
+                with_alpha(active_accent, 0xAA),
                 tog_t,
             )
         };
 
-        draw_rounded_rect(draw, card.x, card.y, card.w, card.h, 5.5, scale_alpha(card_bg, alpha_mul));
-        draw_rounded_border(draw, card.x, card.y, card.w, card.h, 5.5, 1.0, scale_alpha(card_border, alpha_mul));
+        draw_rounded_rect(draw, card.x, card.y, card.w, card.h, 6.0, scale_alpha(card_bg, alpha_mul));
+        draw_rounded_border(draw, card.x, card.y, card.w, card.h, 6.0, 1.0, scale_alpha(card_border, alpha_mul));
 
-        // Centered real module name (zero Turkish descriptions or clutter!)
+        // Centered full-resolution crisp 2x Inter module name
         let max_name_w = (row.w - 22.0).max(20.0);
         let name_shown = truncate_text(draw, m.name, max_name_w);
-        let nw = draw.styled_text_width_scaled(&name_shown, 0.90);
+        let nw = draw.styled_text_width(&name_shown);
         let name_col = lerp_color(
-            lerp_color(0xFF8C_97AB, 0xFFE2_E8F0, hov_t),
-            if accent_is_white { 0xFFFF_FFFF } else { accent },
+            lerp_color(0xFFC8_D6EA, 0xFFFF_FFFF, hov_t),
+            0xFFFF_FFFF,
             tog_t,
         );
-        draw.styled_text_scaled(
+        draw.styled_text(
             &name_shown,
-            [row.x + (row.w - nw) * 0.5, row.y + 7.0],
+            [row.x + (row.w - nw) * 0.5, row.y + 8.0],
             scale_alpha(name_col, alpha_mul),
-            0.90,
             false,
         );
 
-        // Right-edge status dot (emerald when expanded, crisp dot when collapsed — Image 1 style)
-        let dot_x = row.right() - 8.0;
+        // Clean right status dot (green when expanded, crisp orange/red/slate indicator when collapsed)
+        let dot_x = row.right() - 8.5;
         let dot_y = row.y + row.h * 0.5;
         let dot_col = if exp_t > 0.25 {
-            lerp_color(0xFFEF_4444, 0xFF4A_DE80, exp_t)
+            lerp_color(0xFFFF_7A1A, 0xFF4A_DE80, exp_t)
+        } else if tog_t > 0.35 {
+            0xFFFF_7A1A
         } else if !m.settings.is_empty() {
-            lerp_color(0x885A_657A, 0xFFEF_4444, tog_t.max(hov_t))
+            lerp_color(0x9994_A8C4, 0xFFEF_4444, hov_t)
         } else {
             0x0000_0000
         };
         if (dot_col >> 24) > 8 {
-            draw_circle(draw, dot_x, dot_y, 2.0, scale_alpha(dot_col, alpha_mul));
+            draw_circle(draw, dot_x, dot_y, 2.2, scale_alpha(dot_col, alpha_mul));
         }
 
-        // Smoothly clipped inline accordion settings underneath the module title
+        // Smoothly clipped inline accordion settings underneath module title
         if extra_h > 3.0 {
             let s_area = Rect::new(card.x + 5.0, row.bottom(), inner_w, extra_h);
             draw.fill(
                 [s_area.x, s_area.y, s_area.w, 1.0],
-                scale_alpha(0x14FF_FFFF, alpha_mul * exp_t),
+                scale_alpha(0x24FF_FFFF, alpha_mul * exp_t),
             );
             let clipped_acc = safe_push_clip(draw, Rect::new(card.x + 1.0, row.bottom(), card.w - 2.0, extra_h));
             draw_inline_settings(
@@ -3678,7 +3366,7 @@ fn draw_dropdown_column(
                 mx,
                 my,
                 now_ms,
-                accent,
+                active_accent,
                 alpha_mul * exp_t,
                 anim,
                 state,
@@ -3693,19 +3381,19 @@ fn draw_dropdown_column(
         let _ = draw.pop_clip();
     }
 
-    // Minimal 2.5px scrollbar thumb on right edge when column overflows
+    // Smooth right scrollbar thumb when column overflows
     let max_s = (content_h - vp.h).max(0.0);
     if max_s > 1.0 && vp.h > 12.0 {
         let thumb_h = safe_clamp((vp.h / content_h.max(1.0)) * vp.h, 18.0_f32.min(vp.h), vp.h);
         let thumb_y = vp.y + safe_clamp(scroll / max_s, 0.0, 1.0) * (vp.h - thumb_h).max(0.0);
         draw_rounded_rect(
             draw,
-            col.right() - 3.2,
+            col.right() - 3.6,
             thumb_y,
-            2.2,
+            2.4,
             thumb_h,
-            1.1,
-            scale_alpha(with_alpha(accent, 0x77), alpha_mul),
+            1.2,
+            scale_alpha(with_alpha(col_accent, 0xAA), alpha_mul),
         );
     }
 }
@@ -3723,7 +3411,7 @@ fn draw_inline_settings(
     anim: &ColumnAnimSnapshot,
     state: &DytonState,
 ) {
-    let mut cur_y = area.y + 4.0;
+    let mut cur_y = area.y + 5.0;
     for (s_idx, setting) in module.settings.iter().enumerate() {
         let rh = inline_setting_height(&setting.value, area.w);
         let row = Rect::new(area.x, cur_y, area.w, rh);
@@ -3732,89 +3420,101 @@ fn draw_inline_settings(
 
         match &setting.value {
             SettingValue::Bool(val) => {
-                draw_bool_glyph(draw, row.x + 1.0, row.y + 3.5, *val, alpha_mul);
+                draw_bool_glyph(draw, row.x + 1.0, row.y + 4.5, *val, alpha_mul);
                 let lbl = truncate_text(draw, setting.label, (row.w - 14.0).max(16.0));
                 let col = if *val {
-                    0xFFF1_F5F9
+                    0xFFFF_FFFF
                 } else if hov {
-                    0xFFCB_D5E1
+                    0xFFE2_E8F0
                 } else {
-                    0xFF7D_889C
+                    0xFFA0_B2CC
                 };
-                draw.styled_text_scaled(&lbl, [row.x + 12.0, row.y + 4.0], scale_alpha(col, alpha_mul), 0.78, false);
+                draw.styled_text_scaled(&lbl, [row.x + 12.0, row.y + 4.5], scale_alpha(col, alpha_mul), 0.88, false);
             }
             SettingValue::Float { .. } | SettingValue::Int { .. } => {
                 let val_str = setting.value.display_value();
-                let vw = draw.styled_text_width_scaled(&val_str, 0.76);
+                let vw = draw.styled_text_width_scaled(&val_str, 0.86);
                 let lbl = truncate_text(draw, setting.label, (row.w - vw - 8.0).max(16.0));
                 draw.styled_text_scaled(
                     &lbl,
                     [row.x + 1.0, row.y + 1.5],
-                    scale_alpha(if hov { 0xFFF8_FAFC } else { 0xFFCB_D5E1 }, alpha_mul),
-                    0.76,
+                    scale_alpha(if hov { 0xFFFF_FFFF } else { 0xFFD8_E4F5 }, alpha_mul),
+                    0.86,
                     false,
                 );
                 draw.styled_text_scaled(
                     &val_str,
                     [row.right() - vw - 1.0, row.y + 1.5],
-                    scale_alpha(0xFFF8_FAFC, alpha_mul),
-                    0.76,
+                    scale_alpha(0xFFFF_FFFF, alpha_mul),
+                    0.86,
                     false,
                 );
 
-                // Crisp Image 1 sleek slider track + smooth animated accent fill + white round knob
+                // Smooth frosted slider track + animated accent fill + AA crisp white circular knob
                 let track_x = row.x + 2.0;
-                let track_y = row.y + 14.5;
+                let track_y = row.y + 16.0;
                 let track_w = (row.w - 4.0).max(16.0);
-                let track_h = 3.2_f32;
+                let track_h = 3.5_f32;
                 let ratio = anim
                     .slider_ratios
                     .get(&(module.id, s_idx))
                     .copied()
                     .unwrap_or_else(|| slider_ratio(&setting.value))
                     .clamp(0.0, 1.0);
-                draw_rounded_rect(draw, track_x, track_y, track_w, track_h, 1.6, scale_alpha(0xFF1F_2432, alpha_mul));
+                draw_rounded_rect(draw, track_x, track_y, track_w, track_h, 1.75, scale_alpha(0xCC18_2236, alpha_mul));
                 let fill_w = (track_w * ratio).max(0.0);
                 if fill_w > 1.5 {
-                    draw_rounded_rect(draw, track_x, track_y, fill_w, track_h, 1.6, scale_alpha(accent, alpha_mul));
+                    draw_rounded_rect(draw, track_x, track_y, fill_w, track_h, 1.75, scale_alpha(accent, alpha_mul));
                 }
                 let knob_x = track_x + fill_w;
                 let knob_y = track_y + track_h * 0.5;
-                draw_circle(draw, knob_x, knob_y, if hov { 3.5 } else { 3.0 }, scale_alpha(0xFFFF_FFFF, alpha_mul));
+                draw_circle(draw, knob_x, knob_y, if hov { 3.8 } else { 3.2 }, scale_alpha(0xFFFF_FFFF, alpha_mul));
             }
-            SettingValue::Enum { value, options } => {
-                let lbl = format!("{}:", setting.label);
-                draw.styled_text_scaled(&lbl, [row.x + 1.0, row.y + 1.0], scale_alpha(0xFF94_A0B4, alpha_mul), 0.74, false);
-                let box_r = Rect::new(row.x, row.y + 11.0, row.w, (row.h - 11.0).max(12.0));
-                draw_rounded_rect(draw, box_r.x, box_r.y, box_r.w, box_r.h, 4.0, scale_alpha(0xDD09_0B10, alpha_mul));
-                draw_rounded_border(draw, box_r.x, box_r.y, box_r.w, box_r.h, 4.0, 0.8, scale_alpha(0x12FF_FFFF, alpha_mul));
-
-                let rows = enum_inline_rows(options, box_r.w);
-                for (ri, r_items) in rows.iter().enumerate() {
-                    let oy = box_r.y + 3.0 + ri as f32 * 12.0;
-                    let mut ox = box_r.x + 4.0;
-                    for &(_, opt, ow) in r_items {
-                        let sel = opt.eq_ignore_ascii_case(value);
-                        let or = Rect::new(ox, oy, ow, 11.0);
-                        let oh = or.contains(mx, my);
-                        let col = if sel {
-                            accent
-                        } else if oh {
-                            0xFFE2_E8F0
-                        } else {
-                            0xFF64_7084
-                        };
-                        draw.styled_text_scaled(opt, [ox + 1.0, oy + 1.5], scale_alpha(col, alpha_mul), 0.74, false);
-                        ox += ow + 3.0;
-                    }
-                }
+            SettingValue::Enum { value, .. } => {
+                // ONE single clean choice per row (LMB next, RMB prev — zero cramped multi-line walls!)
+                draw_rounded_rect(
+                    draw,
+                    row.x,
+                    row.y,
+                    row.w,
+                    row.h,
+                    4.5,
+                    scale_alpha(if hov { 0xD829_3957 } else { 0xC41A_253A }, alpha_mul),
+                );
+                draw_rounded_border(
+                    draw,
+                    row.x,
+                    row.y,
+                    row.w,
+                    row.h,
+                    4.5,
+                    0.9,
+                    scale_alpha(if hov { with_alpha(accent, 0x99) } else { 0x20FF_FFFF }, alpha_mul),
+                );
+                let val_disp = truncate_text(draw, value, (row.w * 0.56).max(20.0));
+                let vw = draw.styled_text_width_scaled(&val_disp, 0.86);
+                let lbl = truncate_text(draw, setting.label, (row.w - vw - 12.0).max(16.0));
+                draw.styled_text_scaled(
+                    &lbl,
+                    [row.x + 5.0, row.y + 5.2],
+                    scale_alpha(0xFFB4_C6DF, alpha_mul),
+                    0.86,
+                    false,
+                );
+                draw.styled_text_scaled(
+                    &val_disp,
+                    [row.right() - vw - 5.0, row.y + 5.2],
+                    scale_alpha(0xFFFF_FFFF, alpha_mul),
+                    0.86,
+                    false,
+                );
             }
             SettingValue::Color(c) => {
                 let lbl = truncate_text(draw, setting.label, row.w);
-                draw.styled_text_scaled(&lbl, [row.x + 1.0, row.y + 0.5], scale_alpha(0xFF94_A0B4, alpha_mul), 0.74, false);
+                draw.styled_text_scaled(&lbl, [row.x + 1.0, row.y + 0.5], scale_alpha(0xFFB4_C6DF, alpha_mul), 0.84, false);
                 let dot_sz = 10.0;
                 let dot_gap = 3.0;
-                let dy = row.y + 9.0;
+                let dy = row.y + 10.5;
                 for (ci, &sw_col) in COLOR_SWATCHES.iter().enumerate() {
                     let sx = row.x + 2.0 + ci as f32 * (dot_sz + dot_gap);
                     if sx + dot_sz > row.right() {
@@ -3825,15 +3525,15 @@ fn draw_inline_settings(
                     let cy = dy + dot_sz * 0.5;
                     draw_circle(draw, cx, cy, 3.8, scale_alpha(sw_col, alpha_mul));
                     if active_sw {
-                        draw_circle_outline(draw, cx, cy, 4.8, 1.0, scale_alpha(0xFFFF_FFFF, alpha_mul));
+                        draw_circle_outline(draw, cx, cy, 4.9, 1.1, scale_alpha(0xFFFF_FFFF, alpha_mul));
                     }
                 }
             }
         }
     }
 
-    // Minimal Bind row at bottom of expanded module
-    let bind_r = Rect::new(area.x, cur_y, area.w, 16.0);
+    // Minimal frosted Bind row at bottom of expanded module (NEVER black!)
+    let bind_r = Rect::new(area.x, cur_y, area.w, 17.0);
     let is_binding = state.gui.binding_module == Some(module.id);
     let bhov = bind_r.contains(mx, my);
     draw_rounded_rect(
@@ -3842,10 +3542,10 @@ fn draw_inline_settings(
         bind_r.y,
         bind_r.w,
         bind_r.h,
-        3.5,
-        scale_alpha(if is_binding { with_alpha(accent, 0x26) } else if bhov { 0x9018_1D2A } else { 0x800A_0C11 }, alpha_mul),
+        4.5,
+        scale_alpha(if is_binding { with_alpha(accent, 0x44) } else if bhov { 0xD029_3957 } else { 0xC01A_253A }, alpha_mul),
     );
-    draw.styled_text_scaled("Bind", [bind_r.x + 4.0, bind_r.y + 4.5], scale_alpha(0xFF7D_889C, alpha_mul), 0.76, false);
+    draw.styled_text_scaled("Bind", [bind_r.x + 5.0, bind_r.y + 4.8], scale_alpha(0xFFB4_C6DF, alpha_mul), 0.86, false);
     let key_txt = if is_binding {
         if (now_ms / 350) % 2 == 0 { "..." } else { "Key" }
     } else if module.keybind > 0 {
@@ -3853,12 +3553,12 @@ fn draw_inline_settings(
     } else {
         "None"
     };
-    let kw = draw.styled_text_width_scaled(key_txt, 0.76);
+    let kw = draw.styled_text_width_scaled(key_txt, 0.86);
     draw.styled_text_scaled(
         key_txt,
-        [bind_r.right() - kw - 4.0, bind_r.y + 4.5],
-        scale_alpha(if is_binding || module.keybind > 0 { accent } else { 0xFF64_7084 }, alpha_mul),
-        0.76,
+        [bind_r.right() - kw - 5.0, bind_r.y + 4.8],
+        scale_alpha(if is_binding || module.keybind > 0 { 0xFFFF_FFFF } else { 0xFF8C_A0BD }, alpha_mul),
+        0.86,
         false,
     );
 }
