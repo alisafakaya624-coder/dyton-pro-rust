@@ -15,5 +15,9 @@ crate-type = ["rlib", "cdylib"]
 name = "dyton-cli"
 path = "src/bin/dyton_cli.rs"
 
+[[bin]]
+name = "dyton-loader"
+path = "src/bin/dyton_loader.rs"
+
 [dependencies]
 horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
