@@ -966,6 +966,7 @@ fn tick_scaffold_client(
         }
     }
 
+    let orig_rot = player.entity().rotation(host);
     let eye = player
         .entity()
         .eye_position(host)
@@ -976,9 +977,12 @@ fn tick_scaffold_client(
     if yaw.is_finite() && pitch.is_finite() {
         let _ = host.set_local_rotation(yaw, pitch);
         let _ = host.click_mapping("key.use");
+        if let Some([orig_yaw, orig_pitch]) = orig_rot {
+            let _ = host.set_local_rotation(orig_yaw, orig_pitch);
+        }
         if let Ok(mut rt) = runtime().lock() {
             rt.scaffold_last_place_tick = state.client_tick_count;
-            rt.mod_rotated_this_tick = true;
+            rt.mod_rotated_this_tick = false;
         }
     }
 }

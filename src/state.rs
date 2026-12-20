@@ -1568,7 +1568,7 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
         ],
         "world_particles" => vec![
             SettingDef::enum_opt("type", "Tür", "Ortam parçacık türü", "firefly", &["firefly", "snow", "sakura", "ember", "matrix"]),
-            SettingDef::int_opt("density", "Yoğunluk", "Aktif parçacık havuzu boyutu", 40, 16, 72, 8),
+            SettingDef::int_opt("density", "Density", "Active particle pool size", 40, 16, 72, 8),
         ],
         "ribbon_trail" => vec![
             SettingDef::float_opt("height", "Yükseklik", "Şerit yüksekliği (blok)", 1.35, 0.4, 1.9, 0.1),
