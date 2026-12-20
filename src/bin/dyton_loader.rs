@@ -535,10 +535,32 @@ fn command_exists(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Locates the prepared `horizon-resources.json` directory automatically.
+fn resolve_resources_dir(ver_dir: &Path) -> Option<PathBuf> {
+    let local_res = ver_dir.join(".local/horizon-client/26.3");
+    if local_res.join("horizon-resources.json").is_file() {
+        return Some(local_res);
+    }
+    let versions_dir = horizon_launcher_dir().join("versions");
+    if let Ok(rd) = fs::read_dir(&versions_dir) {
+        for ent in rd.flatten() {
+            let candidate = ent.path().join(".local/horizon-client/26.3");
+            if candidate.join("horizon-resources.json").is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 /// Launches `horizon-client` DIRECTLY — completely bypassing `horizon-launcher`!
 fn launch_client_direct() {
     let Some((ver, ver_dir)) = resolve_dyton_version() else {
         push_log("ERR", "Pinned native-* surumu bulunamadi.");
+        return;
+    };
+    let Some(res_dir) = resolve_resources_dir(&ver_dir) else {
+        push_log("ERR", "horizon-resources.json bulunamadi.");
         return;
     };
     let client_bin = ver_dir.join("horizon-client");
@@ -554,6 +576,8 @@ fn launch_client_direct() {
     };
 
     cmd.current_dir(&ver_dir)
+        .arg("--resources")
+        .arg(&res_dir)
         .arg("--game-dir")
         .arg(&game_dir)
         .arg("--home")
@@ -570,18 +594,33 @@ fn launch_client_direct() {
         .env("OMP_NUM_THREADS", "2")
         .env("HORIZON_HOME", &home)
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
 
     match cmd.spawn() {
-        Ok(child) => {
+        Ok(mut child) => {
+            let pid = child.id();
             push_log(
                 "LAUNCH",
                 format!(
-                    "Direct launch (launcher yok): {ver} | PID {} | {}",
-                    child.id(),
+                    "Direct launch (launcher yok): {ver} | PID {pid} | {}",
                     game_dir.display()
                 ),
             );
+            if let Some(stderr) = child.stderr.take() {
+                std::thread::spawn(move || {
+                    let reader = BufReader::new(stderr);
+                    for line in reader.lines().map_while(Result::ok) {
+                        let t = line.trim();
+                        if t.contains("crash")
+                            || t.contains("missing")
+                            || t.contains("ERROR")
+                            || t.contains("DYTON")
+                        {
+                            push_log("CLIENT", t);
+                        }
+                    }
+                });
+            }
         }
         Err(e) => {
             push_log("ERR", format!("horizon-client baslatilamadi: {e}"));
