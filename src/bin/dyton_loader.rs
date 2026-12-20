@@ -669,74 +669,120 @@ fn launch_client_direct() {
     }
 }
 
-/// Compiles `libdyton_pro.so` with Horizon's exact `rustc 1.99.1` and triggers live hot-swap.
+/// Finds Horizon's prebuilt API directory (`native/prebuilt/*-x86_64-unknown-linux-gnu`)
+/// so hot-swapped `.so` payloads link against the EXACT same `libmod_api.so` & `libstd.so`.
+fn resolve_prebuilt_api_dir() -> Option<PathBuf> {
+    let prebuilt_root = horizon_launcher_dir().join("native/prebuilt");
+    if let Ok(rd) = fs::read_dir(&prebuilt_root) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.join("runtime/deps/libmod_api.so").is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Compiles an ABI-exact `libdyton_pro.so` against Horizon's own `libmod_api.so` + `libstd.so`
+/// using Horizon's `rustc 1.99.1` (`--crate-type dylib -C prefer-dynamic`) and hot-swaps it live.
 fn run_build_and_hotswap(instances: Vec<PathBuf>) {
-    set_busy(true, Some("Derleniyor (rustc 1.99.1)...".to_string()));
-    set_progress(0.08);
-    push_log("BUILD", "Horizon rustc 1.99.1 ile libdyton_pro.so derleniyor...");
+    set_busy(true, Some("ABI-exact .so derleniyor (rustc 1.99.1)...".to_string()));
+    set_progress(0.10);
+    push_log("BUILD", "Horizon libmod_api.so + libstd.so ile ABI-uyumlu .so derleniyor...");
 
     std::thread::spawn(move || {
         let repo = repo_dir();
-        let rust_bin = horizon_launcher_dir()
-            .join("rust/1.99.1-x86_64-unknown-linux-gnu/bin");
-        let cargo_bin = if rust_bin.join("cargo").is_file() {
-            rust_bin.join("cargo")
-        } else {
-            PathBuf::from("cargo")
+        let rustc_bin = horizon_launcher_dir()
+            .join("rust/1.99.1-x86_64-unknown-linux-gnu/bin/rustc");
+        if !rustc_bin.is_file() {
+            push_log("ERR", "Horizon rustc 1.99.1 bulunamadi.");
+            set_busy(false, Some("rustc 1.99.1 bulunamadi.".to_string()));
+            return;
+        }
+        let Some(prebuilt) = resolve_prebuilt_api_dir() else {
+            push_log("ERR", "Horizon native/prebuilt API klasoru bulunamadi.");
+            set_busy(false, Some("Prebuilt API bulunamadi.".to_string()));
+            return;
+        };
+        let Some((_, ver_dir)) = resolve_dyton_version() else {
+            push_log("ERR", "Pinned native-* surumu bulunamadi.");
+            set_busy(false, Some("Surum bulunamadi.".to_string()));
+            return;
         };
 
-        let mut cmd = Command::new(&cargo_bin);
+        let out_dir = repo.join("target_hotswap");
+        let _ = fs::create_dir_all(&out_dir);
+        let rpath_arg = format!("link-arg=-Wl,-rpath,{}", ver_dir.display());
+        let mod_api_so = prebuilt.join("runtime/deps/libmod_api.so");
+        let mod_vocab_so = prebuilt.join("runtime/deps/libmod_vocab.so");
+
+        set_progress(0.25);
+        let mut cmd = Command::new(&rustc_bin);
         cmd.current_dir(&repo)
-            .args(["build", "--release", "--lib"])
-            .env("CARGO_TARGET_DIR", repo.join("target_hotswap"))
+            .args([
+                "--edition",
+                "2024",
+                "-C",
+                "prefer-dynamic",
+                "-C",
+                "opt-level=2",
+                "-C",
+                &rpath_arg,
+                "--crate-type",
+                "dylib",
+                "--crate-name",
+                "dyton_pro",
+                "-C",
+                "metadata=dyton_pro",
+            ])
+            .arg("-L")
+            .arg(format!("dependency={}", prebuilt.join("api/deps").display()))
+            .arg("-L")
+            .arg(format!("dependency={}", prebuilt.join("api/host").display()))
+            .arg("-L")
+            .arg(format!("dependency={}", prebuilt.join("runtime/deps").display()))
+            .arg("--extern")
+            .arg(format!("mod_api={}", mod_api_so.display()))
+            .arg("--extern")
+            .arg(format!("mod_vocab={}", mod_vocab_so.display()))
+            .arg("--out-dir")
+            .arg(&out_dir)
+            .arg(repo.join("src/lib.rs"))
+            .env_remove("RUSTFLAGS")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env_remove("RUSTUP_TOOLCHAIN")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-
-        if rust_bin.is_dir() {
-            let old_path = std::env::var("PATH").unwrap_or_default();
-            cmd.env("PATH", format!("{}:{old_path}", rust_bin.display()));
-            cmd.env("RUSTC", rust_bin.join("rustc"));
-        }
 
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                push_log("ERR", format!("cargo baslatilamadi: {e}"));
-                set_busy(false, Some("Derleme baslatilamadi.".to_string()));
+                push_log("ERR", format!("rustc baslatilamadi: {e}"));
+                set_busy(false, Some("rustc hatasi.".to_string()));
                 return;
             }
         };
 
         if let Some(stderr) = child.stderr.take() {
             let reader = BufReader::new(stderr);
-            let mut pct = 0.15_f64;
             for line in reader.lines().map_while(Result::ok) {
                 let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-                if trimmed.starts_with("Compiling") {
-                    pct = (pct + 0.16).min(0.75);
-                    set_progress(pct);
+                if !trimmed.is_empty() && (trimmed.contains("error") || trimmed.contains("warning")) {
                     push_log("BUILD", trimmed);
-                } else if trimmed.starts_with("Finished") {
-                    set_progress(0.82);
-                    push_log("OK", trimmed);
-                } else if trimmed.contains("error") {
-                    push_log("ERR", trimmed);
                 }
             }
         }
 
         let status = child.wait();
         if !status.map(|s| s.success()).unwrap_or(false) {
-            push_log("ERR", "Derleme basarisiz.");
+            push_log("ERR", "ABI-exact .so derlemesi basarisiz.");
             set_progress(0.0);
             set_busy(false, Some("Derleme hatasi.".to_string()));
             return;
         }
 
-        let so_src = repo.join("target_hotswap/release/libdyton_pro.so");
+        let so_src = out_dir.join("libdyton_pro.so");
         if !so_src.is_file() {
             push_log("ERR", format!("libdyton_pro.so bulunamadi: {}", so_src.display()));
             set_busy(false, Some("SO bulunamadi.".to_string()));
@@ -745,7 +791,7 @@ fn run_build_and_hotswap(instances: Vec<PathBuf>) {
 
         let ts = now_unix_ms();
         let nonce = format!("{ts}");
-        set_progress(0.90);
+        set_progress(0.88);
 
         for inst in &instances {
             if !inst.exists() {
@@ -762,7 +808,13 @@ fn run_build_and_hotswap(instances: Vec<PathBuf>) {
             let cmd_txt = format!("LOAD {nonce} {}\n", dest_so.display());
             if fs::write(&tmp, cmd_txt).is_ok() {
                 let _ = fs::rename(&tmp, hot_dir.join("command.txt"));
-                push_log("SWAP", format!("Sinyal gonderildi -> {}", dest_so.file_name().and_then(|s| s.to_str()).unwrap_or("so")));
+                push_log(
+                    "SWAP",
+                    format!(
+                        "ABI-exact sinyal gonderildi -> {}",
+                        dest_so.file_name().and_then(|s| s.to_str()).unwrap_or("so")
+                    ),
+                );
             }
         }
 
@@ -800,7 +852,7 @@ fn run_build_and_hotswap(instances: Vec<PathBuf>) {
         if confirmed {
             set_busy(false, Some("Hot-Swap tamamlandi (eski .so cikarildi ve silindi).".to_string()));
         } else {
-            set_busy(false, Some("SO hazirlandi. Oyun aciksa aninda yuklenecek.".to_string()));
+            set_busy(false, Some("ABI-exact .so hazirlandi. Oyun aciksa aninda yuklenecek.".to_string()));
         }
     });
 }
