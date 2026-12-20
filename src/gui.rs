@@ -510,6 +510,7 @@ struct UiRuntime {
     last_frame_ms: u64,
     last_search_clear_ms: u64,
     last_scroll_ms: u64,
+    last_ui_scale: f32,
 }
 
 impl UiRuntime {
@@ -547,30 +548,30 @@ pub fn compute_column_layout(screen_w: f32, screen_h: f32, open_t: f32) -> Colum
     let open_t = open_t.clamp(0.0, 1.0);
     let slide = (1.0 - ease_out_cubic(open_t)) * 10.0;
 
-    let total_w = safe_clamp(sw * 0.90, 308.0, 860.0).min((sw - 12.0).max(300.0));
+    let total_w = safe_clamp(sw * 0.68, 308.0, 900.0).min((sw - 24.0).max(300.0));
     let left_x = ((sw - total_w) * 0.5).floor().max(6.0);
 
     // ONE single clean floating search bar (zero tabs, zero extra button clutter)
-    let bar_h = 26.0_f32;
-    let bar_w = safe_clamp(total_w * 0.52, 180.0, 380.0).min(total_w);
+    let bar_h = 30.0_f32;
+    let bar_w = safe_clamp(total_w * 0.48, 200.0, 420.0).min(total_w);
     let bar_x = ((sw - bar_w) * 0.5).floor().max(6.0);
-    let bar_y = safe_clamp(12.0 + slide * 0.5, 4.0, (sh - bar_h - 40.0).max(4.0));
+    let bar_y = safe_clamp(16.0 + slide * 0.5, 4.0, (sh - bar_h - 40.0).max(4.0));
     let top_bar = Rect::new(bar_x, bar_y, bar_w, bar_h);
     let search_rect = top_bar;
     let search_clear_rect = Rect::new(
-        (search_rect.right() - 22.0).max(search_rect.x),
+        (search_rect.right() - 24.0).max(search_rect.x),
         search_rect.y + 2.0,
-        20.0_f32.min(search_rect.w),
+        22.0_f32.min(search_rect.w),
         search_rect.h - 4.0,
     );
 
-    // 5 floating vertical frosted-glass columns
+    // 5 floating vertical frosted-glass columns with generous side margin for HUD dragging
     let col_gap = if total_w < 460.0 { 4.0 } else { 10.0 };
     let col_w = ((total_w - col_gap * 4.0) / 5.0).floor().max(56.0);
-    let col_y = top_bar.bottom() + 10.0;
-    let col_h = safe_clamp(sh - col_y - 12.0, 120.0, 456.0);
-    let hdr_h = 30.0_f32;
-    let pad = 5.0_f32;
+    let col_y = top_bar.bottom() + 12.0;
+    let col_h = safe_clamp(sh - col_y - 38.0, 140.0, 520.0);
+    let hdr_h = 34.0_f32;
+    let pad = 6.0_f32;
 
     let mut cols = [Rect::default(); 5];
     let mut col_headers = [Rect::default(); 5];
@@ -1083,17 +1084,25 @@ fn is_our_screen_active(host: &dyn ClientHost, state: &DytonState) -> bool {
 
 fn hud_widget_label(id: &str) -> &'static str {
     match id {
-        "watermark" => "Filigran",
-        "telemetry" => "FPS / Hız",
-        "compass" => "Pusula",
-        "coords" => "Koordinatlar",
-        "keystrokes" => "Tuş Göstergesi",
-        "radar" => "2B Radar",
-        "now_playing" => "Şimdi Çalan",
-        "inventory" => "Envanter",
-        "array_list" => "Aktif Modüller",
-        "target_hud" => "Hedef Paneli",
-        _ => "HUD Kartı",
+        "watermark" => "Watermark",
+        "telemetry" => "Stats",
+        "compass" => "Compass",
+        "coords" => "Coords",
+        "keystrokes" => "Keystrokes",
+        "radar" => "Radar",
+        "spotify_hud" => "Spotify",
+        "inventory" => "Inventory",
+        "array_list" => "ArrayList",
+        "target_hud" => "TargetHUD",
+        "totem_counter" => "Totems",
+        "pvp_bot_hud" => "PvPBot",
+        "minimap_hud" => "Minimap",
+        "audio_reactive" => "Audio",
+        "combat_log" => "CombatLog",
+        "path_bot_hud" => "PathBot",
+        "ping_hud" => "Ping",
+        "builder_materials" => "Builder",
+        _ => "HUD",
     }
 }
 
@@ -1380,7 +1389,12 @@ pub fn handle_mouse_button_pre(
     }
 
     let now_ms = host.millis();
-    let [mx, my] = host.cursor();
+    let ui_scale = ui_runtime()
+        .lock()
+        .ok()
+        .map(|rt| if rt.last_ui_scale >= 0.5 { rt.last_ui_scale } else { 1.0 })
+        .unwrap_or(1.0);
+    let [mx, my] = crate::ui_scale::cursor_to_physical(host.cursor(), ui_scale);
     let [sw, sh] = state.gui.last_screen_size;
 
     // Release clears active drags and persists slider / HUD position changes cleanly.
@@ -1811,7 +1825,12 @@ pub fn handle_screen_mouse_scrolled_pre(
         })
         .unwrap_or(true);
     if should_apply {
-        let [mx, my] = event.screen.mouse;
+        let ui_scale = ui_runtime()
+            .lock()
+            .ok()
+            .map(|rt| if rt.last_ui_scale >= 0.5 { rt.last_ui_scale } else { 1.0 })
+            .unwrap_or(1.0);
+        let [mx, my] = crate::ui_scale::cursor_to_physical(event.screen.mouse, ui_scale);
         apply_scroll_input(mx, my, event.scroll[1], state);
     }
     event.cancelled = true;
@@ -1840,7 +1859,12 @@ pub fn handle_mouse_scrolling(
         })
         .unwrap_or(true);
     if should_apply {
-        let [mx, my] = event.cursor;
+        let ui_scale = ui_runtime()
+            .lock()
+            .ok()
+            .map(|rt| if rt.last_ui_scale >= 0.5 { rt.last_ui_scale } else { 1.0 })
+            .unwrap_or(1.0);
+        let [mx, my] = crate::ui_scale::cursor_to_physical(event.cursor, ui_scale);
         let dy = if event.scroll[1].abs() > 1e-4 {
             event.scroll[1]
         } else {
@@ -2062,15 +2086,21 @@ pub fn handle_screen_render_post(
     }
 
     let now_ms = host.millis();
-    let [sw, sh] = event.draw.size();
+    let raw_size = event.draw.size();
+    let ui_scale = crate::ui_scale::detect_ui_scale(raw_size);
+    if let Ok(mut rt) = ui_runtime().lock() {
+        rt.last_ui_scale = ui_scale;
+    }
+    let mut phys = crate::ui_scale::PhysicalDrawContext::new(event.draw, ui_scale);
+    let [sw, sh] = phys.size();
     state.gui.last_screen_size = [sw, sh];
-    let [mx, my] = event.screen.mouse;
+    let [mx, my] = crate::ui_scale::cursor_to_physical(event.screen.mouse, ui_scale);
 
     if state.gui.palette_open {
-        render_command_palette_frame(event.draw, mx, my, now_ms, state);
+        render_command_palette_frame(&mut phys, mx, my, now_ms, state);
     } else {
         state.gui.open = true;
-        render_click_gui_frame(event.draw, mx, my, now_ms, state);
+        render_click_gui_frame(&mut phys, mx, my, now_ms, state);
     }
 }
 
@@ -3053,49 +3083,14 @@ pub fn wrap_lines(draw: &dyn DrawContext, text: &str, max_width: f32, max_lines:
 // 5-Column Animated Dropdown ClickGUI Renderers
 // ============================================================================
 
-/// Draws a crisp vector checkmark (`✓`) or cross (`×`) inside expanded column booleans.
+/// Draws a crisp 4x-supersampled checkmark (`✓`) or cross (`×`) inside expanded column booleans.
 fn draw_bool_glyph(draw: &mut dyn DrawContext, x: f32, y: f32, checked: bool, alpha_mul: f32) {
-    if checked {
-        let col = scale_alpha(0xFF4A_DE80, alpha_mul);
-        draw.quad(
-            [
-                [x + 1.0, y + 4.4],
-                [x + 2.0, y + 3.4],
-                [x + 4.0, y + 5.5],
-                [x + 3.2, y + 6.5],
-            ],
-            col,
-        );
-        draw.quad(
-            [
-                [x + 3.0, y + 5.5],
-                [x + 7.2, y + 1.4],
-                [x + 8.1, y + 2.3],
-                [x + 3.8, y + 6.5],
-            ],
-            col,
-        );
+    let (kind, col) = if checked {
+        (crate::icons::IconKind::Check, scale_alpha(0xFF4A_DE80, alpha_mul))
     } else {
-        let col = scale_alpha(0xFFEF_4444, alpha_mul);
-        draw.quad(
-            [
-                [x + 1.5, y + 1.8],
-                [x + 2.4, y + 1.0],
-                [x + 7.2, y + 5.8],
-                [x + 6.3, y + 6.7],
-            ],
-            col,
-        );
-        draw.quad(
-            [
-                [x + 6.3, y + 1.0],
-                [x + 7.2, y + 1.8],
-                [x + 2.4, y + 6.7],
-                [x + 1.5, y + 5.8],
-            ],
-            col,
-        );
-    }
+        (crate::icons::IconKind::Cross, scale_alpha(0xFFEF_4444, alpha_mul))
+    };
+    crate::icons::draw_icon_centered(draw, kind, x + 5.0, y + 4.5, col);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3118,13 +3113,9 @@ fn draw_column_top_bar(
         sr.y,
         sr.w,
         sr.h,
-        8.0,
+        9.0,
         scale_alpha(if hov || state.gui.search_focused { 0xDC22_304B } else { 0xD21C_273D }, alpha_mul),
         scale_alpha(if hov || state.gui.search_focused { 0xE21A_263E } else { 0xDC16_2034 }, alpha_mul),
-    );
-    draw.fill(
-        [sr.x + 10.0, sr.y + 0.5, (sr.w - 20.0).max(0.0), 1.0],
-        scale_alpha(0x28FF_FFFF, alpha_mul),
     );
     draw_rounded_border(
         draw,
@@ -3132,7 +3123,7 @@ fn draw_column_top_bar(
         sr.y,
         sr.w,
         sr.h,
-        8.0,
+        9.0,
         1.0,
         scale_alpha(
             if state.gui.search_focused {
@@ -3150,23 +3141,18 @@ fn draw_column_top_bar(
         if state.gui.search_focused { accent } else { 0xFF94_A8C4 },
         alpha_mul,
     );
-    let mcx = sr.x + 13.0;
-    let mcy = sr.y + sr.h * 0.5 - 0.6;
-    draw_circle_outline(draw, mcx, mcy, 3.2, 1.2, mag_col);
-    draw.quad(
-        [
-            [mcx + 2.0, mcy + 2.0],
-            [mcx + 2.9, mcy + 1.2],
-            [mcx + 5.2, mcy + 3.6],
-            [mcx + 4.3, mcy + 4.5],
-        ],
+    crate::icons::draw_icon_centered(
+        draw,
+        crate::icons::IconKind::Search,
+        sr.x + 16.0,
+        sr.y + sr.h * 0.5,
         mag_col,
     );
 
-    let max_tw = (sr.w - 42.0).max(20.0);
+    let max_tw = (sr.w - 48.0).max(20.0);
     if state.gui.search_query.is_empty() && !state.gui.search_focused {
         let ph = truncate_text(draw, "Search...", max_tw);
-        draw.styled_text(&ph, [sr.x + 24.0, sr.y + 8.5], scale_alpha(0xFF8C_A0BD, alpha_mul), false);
+        draw.styled_text(&ph, [sr.x + 30.0, sr.y + 8.5], scale_alpha(0xFF8C_A0BD, alpha_mul), false);
     } else {
         let blink = state.gui.search_focused && ((now_ms / 480) % 2 == 0);
         let q = if blink {
@@ -3175,7 +3161,7 @@ fn draw_column_top_bar(
             state.gui.search_query.clone()
         };
         let shown = truncate_text(draw, &q, max_tw);
-        draw.styled_text(&shown, [sr.x + 24.0, sr.y + 8.5], scale_alpha(0xFFF8_FAFC, alpha_mul), false);
+        draw.styled_text(&shown, [sr.x + 30.0, sr.y + 8.5], scale_alpha(0xFFF8_FAFC, alpha_mul), false);
     }
     if !state.gui.search_query.is_empty() {
         let cr = cl.search_clear_rect;
@@ -3229,40 +3215,31 @@ fn draw_dropdown_column(
         col.y,
         col.w,
         col.h,
-        9.0,
+        10.0,
         scale_alpha(0xD21C_273D, alpha_mul),
         scale_alpha(0xDC16_2034, alpha_mul),
     );
-    // Top glass highlight reflection + clean outer glass border
-    draw.fill(
-        [col.x + 10.0, col.y + 0.5, (col.w - 20.0).max(0.0), 1.0],
-        scale_alpha(0x2EFF_FFFF, alpha_mul),
-    );
-    draw_rounded_border(draw, col.x, col.y, col.w, col.h, 9.0, 1.0, scale_alpha(0x30FF_FFFF, alpha_mul));
+    draw_rounded_border(draw, col.x, col.y, col.w, col.h, 10.0, 1.0, scale_alpha(0x30FF_FFFF, alpha_mul));
 
-    // Column Header: Crisp icon (Red / Blue / Orange / White pro accent) + white Category Name
-    let tw = draw.styled_text_width(title);
-    let icon_gap = 15.0;
+    // Column Header: Crisp 4x-supersampled 16x16 icon + SemiBold 15px Category Name
+    let tw = draw.styled_text_width_scaled(title, 1.12);
+    let icon_gap = 20.0;
     let group_w = icon_gap + tw;
     let start_x = hdr.x + (hdr.w - group_w) * 0.5;
     draw_modern_category_icon(
         draw,
         icon_cat,
-        start_x + 4.5,
+        start_x + 7.0,
         hdr.y + hdr.h * 0.5,
         scale_alpha(col_accent, alpha_mul),
         scale_alpha(with_alpha(col_accent, 0xB8), alpha_mul),
     );
-    draw.styled_text(
+    draw.styled_text_scaled(
         title,
-        [start_x + icon_gap, hdr.y + (hdr.h - 8.5) * 0.5],
+        [start_x + icon_gap, hdr.y + (hdr.h - 13.0) * 0.5],
         scale_alpha(0xFFFF_FFFF, alpha_mul),
+        1.12,
         false,
-    );
-    // Clean header accent hairline
-    draw.fill(
-        [col.x + 8.0, hdr.bottom(), (col.w - 16.0).max(0.0), 1.0],
-        scale_alpha(0x22FF_FFFF, alpha_mul),
     );
 
     // Module List Viewport
@@ -4346,9 +4323,6 @@ pub fn execute_dy_command(
             })
         }
         "macro" => {
-            if !state.is_enabled("macro_engine") {
-                return Some(CommandOutcome::info("[DYTON+] Makro Motoru kapalı. Config sekmesinden açın."));
-            }
             let seq = parts[1..].join(" ");
             let mut ran = 0usize;
             for piece in seq.split(';') {
@@ -4366,9 +4340,6 @@ pub fn execute_dy_command(
             Some(CommandOutcome::info(format!("[DYTON+] Makro çalıştırıldı ({ran} komut).")))
         }
         "lang" | "dil" => {
-            if !state.is_enabled("i18n_language") {
-                return Some(CommandOutcome::info("[DYTON+] Dil Yöneticisi kapalı."));
-            }
             let code = parts.get(1).copied().unwrap_or("tr_tr").to_ascii_lowercase();
             state.active_language = code.clone();
             state.dirty_config = true;
@@ -4423,9 +4394,6 @@ pub fn execute_dy_command(
             }
         }
         "preset" => {
-            if !state.is_enabled("preset_manager") {
-                return Some(CommandOutcome::info("[DYTON+] Preset Yöneticisi kapalı."));
-            }
             let Some(&name) = parts.get(1) else {
                 return Some(CommandOutcome::info(format!(
                     "[DYTON+] Aktif profil: {} | Profiller: {}",
@@ -4573,9 +4541,6 @@ pub fn execute_dy_command(
             }
         }
         "friend" => {
-            if !state.is_enabled("friend_manager") {
-                return Some(CommandOutcome::info("[DYTON+] Dost Listesi kapalı."));
-            }
             let sub = parts.get(1).copied().unwrap_or("list").to_ascii_lowercase();
             match sub.as_str() {
                 "add" => {
@@ -4631,9 +4596,6 @@ pub fn execute_dy_command(
             }
         }
         "bind" => {
-            if !state.is_enabled("keybind_profiles") {
-                return Some(CommandOutcome::info("[DYTON+] Tuş Profilleri kapalı."));
-            }
             let (Some(&mod_id), Some(&key_arg)) = (parts.get(1), parts.get(2)) else {
                 return Some(CommandOutcome::info(
                     "[DYTON+] Kullanım: /dy bind <modül_id> <tuş|none>",
@@ -5164,7 +5126,7 @@ mod tests {
     fn test_search_filtering_turkish_and_cross_category() {
         let mut st = DytonState::new();
         st.gui.active_category = ModuleCategory::Combat;
-        assert_eq!(visible_module_indices(&st).len(), 21);
+        assert_eq!(visible_module_indices(&st).len(), 20);
 
         // Canonical real module name search matches KillAura
         st.gui.search_query = "killaura".to_string();
@@ -5236,7 +5198,6 @@ mod tests {
         assert!(st.waypoints.is_empty());
 
         // Friends
-        st.set_enabled("friend_manager", true, 690);
         let o = execute_dy_command(".dy friend add Steve", pos, 700, &mut st).expect("friend add");
         assert!(o.save_disk);
         assert!(st.is_friend("steve"));

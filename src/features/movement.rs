@@ -1236,7 +1236,7 @@ impl ServerTickInput {
             auto_tool_enabled: state.is_enabled("auto_tool"),
             auto_armor_enabled: state.is_enabled("auto_armor")
                 || (state.is_enabled("gear_manager") && state.get_bool("gear_manager", "auto_swap_backup", true)),
-            inv_cleaner_enabled: state.is_enabled("inv_cleaner") || state.is_enabled("auto_drop"),
+            inv_cleaner_enabled: state.is_enabled("inv_cleaner"),
             nuker_enabled: state.is_enabled("nuker"),
             nuker_radius: state.get_int("nuker", "radius", 3).clamp(1, 5) as i32,
             auto_farm_enabled: state.is_enabled("auto_farm"),

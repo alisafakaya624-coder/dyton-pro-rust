@@ -35,8 +35,6 @@ struct ApexRuntime {
     cam_points: Vec<([f64; 3], f32, f32)>,
     cam_playing: bool,
     cam_t: f32,
-    // Breadcrumbs
-    crumbs: VecDeque<[f64; 3]>,
     // FishBot
     fish_cooldown_ticks: u32,
     fish_casted: bool,
@@ -190,22 +188,13 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
             if first_dead {
                 if state.is_enabled("death_coords") {
                     if let Some(p) = pos_opt {
-                        let label = format!("Olum_{}", tick);
+                        let label = format!("Death_{}", tick);
                         state.waypoints.push((label, p, 0xFFEF_4444));
                         state.push_notification(
-                            format!("Ölüm konumu kaydedildi: [{:.0}, {:.0}, {:.0}]", p[0], p[1], p[2]),
+                            format!("Death coords saved: [{:.0}, {:.0}, {:.0}]", p[0], p[1], p[2]),
                             now,
                         );
                     }
-                }
-                if state.is_enabled("auto_excuse") {
-                    state.push_notification("Hızlı Mesaj hazır: lag vardı gg!".to_string(), now);
-                }
-                if state.is_enabled("auto_gg") {
-                    state.push_notification("AutoGG: GG!".to_string(), now);
-                }
-                if state.is_enabled("auto_screenshot") {
-                    state.push_notification("Anlık Kayıt: Ölüm durumu günlüğe eklendi".to_string(), now);
                 }
             }
         } else if let Ok(mut g) = rt().lock() {
@@ -245,19 +234,7 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
         }
     }
 
-    // 5. Breadcrumbs (long-range trail sampled every 3 ticks)
-    if state.is_enabled("breadcrumbs") && tick % 3 == 0 {
-        if let Some(p) = pos_opt {
-            if let Ok(mut g) = rt().lock() {
-                if g.crumbs.len() >= 180 {
-                    g.crumbs.pop_front();
-                }
-                g.crumbs.push_back([p[0], p[1] + 0.12, p[2]]);
-            }
-        }
-    }
-
-    // 6. AutoWeapon (on attack, pick best sword/axe in hotbar)
+    // 5. AutoWeapon (on attack, pick best sword/axe in hotbar)
     if state.is_enabled("auto_weapon") && state.move_state.mouse_left_down {
         if let Some(inv) = lp.inventory(host) {
             let mut best: Option<(u8, u8)> = None;
@@ -454,28 +431,7 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
         }
     }
 
-    // 13. SelfTrap (Crystal PvP obsidian surround defense around feet/head)
-    if state.is_enabled("self_trap") && !state.gui.open && tick % 2 == 0 {
-        if let Some(inv) = lp.inventory(host) {
-            for s in 0..9usize {
-                if let Some(st) = inv.get(s) {
-                    if st.count() > 0 && st.item().id(host).contains("obsidian") {
-                        let prev = lp.selected_slot(host).unwrap_or(0).min(8) as u8;
-                        let _ = host.select_hotbar_slot(s as u8);
-                        if let Some([yaw, _]) = ent.rotation(host) {
-                            let step_yaw = yaw + ((tick as f32) * 90.0);
-                            let _ = host.set_local_rotation(step_yaw, 58.0);
-                        }
-                        let _ = host.click_mapping("key.use");
-                        let _ = host.select_hotbar_slot(prev);
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    // 14. AutoRepair (swap to pickaxe/sword when XP orbs are nearby for Mending)
+    // 13. AutoRepair (swap to pickaxe/sword when XP orbs are nearby for Mending)
     if state.is_enabled("auto_repair") && !state.gui.open && tick % 8 == 0 {
         if let (Some(level), Some(p)) = (level_opt, pos_opt) {
             if let Some(ents) = level.entities_in(host, [p[0]-3.5, p[1]-2.0, p[2]-3.5], [p[0]+3.5, p[1]+2.0, p[2]+3.5]) {
@@ -514,17 +470,6 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
             }
         }
     }
-
-    // 16. ReachPlace subtle flag gate (safe legit +0.25 block placement extension via reach)
-    if state.is_enabled("reach_place") && !state.is_enabled("reach") {
-        let mut t = host.targeting();
-        t.hit_through_walls = false;
-        let _ = host.set_targeting(t);
-    }
-    let _ = (
-        state.is_enabled("profile_hotkey"),
-        state.is_enabled("compact_gui"),
-    );
 }
 
 /// Movement input hook for `sprint_jump`, `no_slow`, `scaffold_safe`, `auto_tunnel`.
@@ -669,12 +614,6 @@ pub fn render_3d(
             }
         }
     }
-    if state.is_enabled("breadcrumbs") && g.crumbs.len() >= 2 {
-        for i in 1..g.crumbs.len() {
-            if lines.len() >= max_lines { break; }
-            lines.push(WorldLine::new(g.crumbs[i-1], g.crumbs[i], with_alpha(accent, 0x99), 1.6, WorldDepth::Tested));
-        }
-    }
     if state.is_enabled("totem_pop_vfx") {
         for &(p, ts) in &g.pop_rings {
             let age = (now_ms.saturating_sub(ts) as f64 / 1000.0).clamp(0.0, 1.2);
@@ -714,102 +653,68 @@ pub fn render_hud(
     compass_already_drawn: bool,
 ) {
     let accent = with_alpha(effective_accent(state, theme.accent, now_ms), 0xFF);
-    let _ = host;
+    let _ = (host, top_center_y, compass_already_drawn);
 
-    // 1. SysGraph HUD (Minimal Card — live FPS sparkline + RAM %)
+    // 1. SysGraph HUD (Frosted Glass rounded card — live FPS sparkline + RAM %)
     if state.is_enabled("sys_graph_hud") {
         let (hist, ram) = rt().lock().map(|g| (g.fps_history.clone(), g.ram_pct)).unwrap_or_default();
-        let w = 132.0_f32;
-        let h = 44.0_f32;
+        let w = 156.0_f32;
+        let h = 50.0_f32;
         let [dx, dy] = state.hud_offsets.get("sys_graph_hud").copied().unwrap_or([0.0, 0.0]);
-        let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let x = (sw - w - 12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
-        draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
-        draw.styled_text_scaled("System", [x + 7.0, y + 4.5], 0xFFF1_F5F9, 0.74, false);
+        crate::gui_primitives::draw_rounded_rect_gradient(draw, x, y, w, h, 8.0, 0xD21D_2A42, 0xDC16_2136);
+        crate::gui_primitives::draw_rounded_border(draw, x, y, w, h, 8.0, 1.0, 0x2CFF_FFFF);
+        draw.styled_text_scaled("System", [x + 9.0, y + 6.0], 0xFFF1_F5F9, 0.80, false);
         let right_txt = format!("{} FPS • {}%", state.current_fps, ram);
-        let rw = draw.styled_text_width_scaled(&right_txt, 0.72);
-        draw.styled_text_scaled(&right_txt, [x + w - rw - 7.0, y + 4.5], 0xFF94_A3B8, 0.72, false);
-        draw.fill([x + 6.0, y + 15.0, w - 12.0, 1.0], 0x14FF_FFFF);
+        let rw = draw.styled_text_width_scaled(&right_txt, 0.78);
+        draw.styled_text_scaled(&right_txt, [x + w - rw - 9.0, y + 6.0], 0xFF94_A8C4, 0.78, false);
         for (i, &fps) in hist.iter().enumerate() {
             let norm = (fps as f32 / 120.0).clamp(0.06, 1.0);
-            let bh = norm * 20.0;
-            let bx = x + 7.0 + (i as f32) * 2.45;
+            let bh = norm * 22.0;
+            let bx = x + 9.0 + (i as f32) * 2.8;
+            if bx + 2.0 > x + w - 8.0 { break; }
             let col = if fps >= 50 { accent } else if fps >= 25 { 0xFFFF_7A1A } else { 0xFFEF_4444 };
-            draw.fill([bx, y + h - 4.5 - bh, 1.9, bh], col);
+            draw.fill([bx, y + h - 6.0 - bh, 2.0, bh], col);
         }
-        *right_bot_y -= h + 6.0;
+        *right_bot_y -= h + 8.0;
     }
 
-    // 2. Scrolling 360° Compass Tape (`biome_hud` — only if coords_hud compass didn't already draw)
-    if state.is_enabled("biome_hud") && !compass_already_drawn {
-        let yaw = host.camera().map(|c| c.yaw).unwrap_or(0.0).rem_euclid(360.0);
-        let w = 210.0_f32;
-        let h = 19.0_f32;
-        let x = (sw - w) * 0.5;
-        let y = *top_center_y;
-        draw.fill([x, y, w, h], 0xD01B_273E);
-        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
-        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
-        draw.fill([x + w * 0.5 - 0.75, y + 1.0, 1.5, h - 2.0], accent);
-        let dirs = [(0.0, "S"), (45.0, "SW"), (90.0, "W"), (135.0, "NW"), (180.0, "N"), (225.0, "NE"), (270.0, "E"), (315.0, "SE")];
-        for (deg, lbl) in dirs {
-            let mut diff = deg - yaw;
-            while diff > 180.0 { diff -= 360.0; }
-            while diff < -180.0 { diff += 360.0; }
-            if diff.abs() <= 75.0 {
-                let px = x + w * 0.5 + (diff / 75.0) * (w * 0.45);
-                let col = if lbl == "N" { 0xFFFB_7185 } else { 0xFFE2_E8F0 };
-                draw.styled_text_scaled(lbl, [px - 3.5, y + 5.5], col, 0.76, false);
-            }
-        }
-        *top_center_y += h + 6.0;
-    }
-
-    // 3. Clock & Uptime HUD (`clock_hud` — top-left auto-stack, minimal dark card)
+    // 2. Clock & Uptime HUD (`clock_hud` — top-left auto-stack, clean frosted glass)
     if state.is_enabled("clock_hud") {
         let start = rt().lock().map(|g| g.session_start_ms).unwrap_or(now_ms);
         let up = now_ms.saturating_sub(start) / 1000;
         let val = format!("{:02}:{:02}", up / 60, up % 60);
-        let vw = draw.styled_text_width_scaled(&val, 0.76);
-        let w = (54.0 + vw + 16.0).max(86.0);
-        let h = 18.0_f32;
+        let vw = draw.styled_text_width_scaled(&val, 0.80);
+        let w = (64.0 + vw + 18.0).max(108.0);
+        let h = 24.0_f32;
         let [dx, dy] = state.hud_offsets.get("clock_hud").copied().unwrap_or([0.0, 0.0]);
-        let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
-        draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
-        draw.styled_text_scaled("Session", [x + 7.0, y + 5.0], 0xFFF1_F5F9, 0.76, false);
-        draw.styled_text_scaled(&val, [x + w - vw - 7.0, y + 5.0], 0xFF94_A3B8, 0.76, false);
-        *left_top_y += h + 6.0;
+        crate::gui_primitives::draw_rounded_rect_gradient(draw, x, y, w, h, 7.0, 0xD21D_2A42, 0xDC16_2136);
+        crate::gui_primitives::draw_rounded_border(draw, x, y, w, h, 7.0, 1.0, 0x2CFF_FFFF);
+        draw.styled_text_scaled("Session", [x + 10.0, y + 6.5], 0xFFF1_F5F9, 0.80, false);
+        draw.styled_text_scaled(&val, [x + w - vw - 10.0, y + 6.5], 0xFF94_A8C4, 0.80, false);
+        *left_top_y += h + 7.0;
     }
 
-    // 4. CPS HUD (`cps_hud` — clean minimal pill to the left of hotbar)
+    // 3. CPS HUD (`cps_hud` — clean frosted pill to the left of hotbar)
     if state.is_enabled("cps_hud") {
         let snap = crate::features::combat_log::snapshot(now_ms, 45);
         let val = format!("{}/{}", snap.live_cps, snap.peak_cps);
-        let vw = draw.styled_text_width_scaled(&val, 0.78);
-        let w = (36.0 + vw + 16.0).max(74.0);
-        let h = 20.0_f32;
+        let vw = draw.styled_text_width_scaled(&val, 0.82);
+        let w = (40.0 + vw + 18.0).max(88.0);
+        let h = 24.0_f32;
         let [dx, dy] = state.hud_offsets.get("cps_hud").copied().unwrap_or([0.0, 0.0]);
-        let x = (sw * 0.5 - 98.0 - w + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-        let y = (sh - 26.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
-        draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
-        draw.styled_text_scaled("CPS", [x + 7.0, y + 6.0], 0xFFF1_F5F9, 0.78, false);
-        draw.styled_text_scaled(&val, [x + w - vw - 7.0, y + 6.0], accent, 0.78, false);
+        let x = (sw * 0.5 - 110.0 - w + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let y = (sh - 32.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+        crate::gui_primitives::draw_rounded_rect_gradient(draw, x, y, w, h, 7.0, 0xD21D_2A42, 0xDC16_2136);
+        crate::gui_primitives::draw_rounded_border(draw, x, y, w, h, 7.0, 1.0, 0x2CFF_FFFF);
+        draw.styled_text_scaled("CPS", [x + 10.0, y + 6.5], 0xFFF1_F5F9, 0.82, false);
+        draw.styled_text_scaled(&val, [x + w - vw - 10.0, y + 6.5], accent, 0.82, false);
     }
 
-    // 5. Potions / Status Minimal Card (`potion_hud` — exact dark card header + hairline rows)
+    // 4. Potions / Status Minimal Card (`potion_hud` — clean rounded frosted card + 4x supersampled clover icon)
     if state.is_enabled("potion_hud") {
         let mut rows: Vec<(&str, String, u32)> = Vec::new();
         if state.local_on_fire {
@@ -828,40 +733,25 @@ pub fn render_hud(
             rows.push(("Speed", format!("{:.1}", state.bps_speed), accent));
         }
         if !rows.is_empty() {
-            let w = 134.0_f32;
-            let hdr_h = 18.0_f32;
-            let row_h = 16.0_f32;
-            let h = hdr_h + (rows.len() as f32) * row_h + 4.0;
+            let w = 166.0_f32;
+            let hdr_h = 26.0_f32;
+            let row_h = 22.0_f32;
+            let h = hdr_h + (rows.len() as f32) * row_h + 6.0;
             let [dx, dy] = state.hud_offsets.get("potion_hud").copied().unwrap_or([0.0, 0.0]);
-            let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+            let x = (sw - w - 12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
             let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-            // Matte dark card shell + 1px hairline border
-            draw.fill([x, y, w, h], 0xD41B_273E);
-            draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
-            draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-            draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
-            draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
-            // Centered "Potions" title + separator
-            let tw = draw.styled_text_width_scaled("Potions", 0.80);
-            draw.styled_text_scaled("Potions", [x + (w - tw) * 0.5, y + 5.0], 0xFFF1_F5F9, 0.80, false);
-            draw.fill([x + 6.0, y + hdr_h, w - 12.0, 1.0], 0x14FF_FFFF);
+            crate::gui_primitives::draw_rounded_rect_gradient(draw, x, y, w, h, 9.0, 0xD21D_2A42, 0xDC16_2136);
+            crate::gui_primitives::draw_rounded_border(draw, x, y, w, h, 9.0, 1.0, 0x2CFF_FFFF);
+            let tw = draw.styled_text_width("Potions");
+            draw.styled_text("Potions", [x + (w - tw) * 0.5, y + 6.5], 0xFFF8_FAFC, false);
             for (idx, (label, val, icon_col)) in rows.iter().enumerate() {
                 let ry = y + hdr_h + 2.0 + (idx as f32) * row_h;
-                if idx > 0 {
-                    draw.fill([x + 6.0, ry, w - 12.0, 1.0], 0x0CFF_FFFF);
-                }
-                // Crisp 4-dot clover icon on left
-                let ix = x + 8.0;
-                let iy = ry + 5.5;
-                draw.fill([ix, iy, 2.0, 2.0], *icon_col);
-                draw.fill([ix + 3.0, iy, 2.0, 2.0], *icon_col);
-                draw.fill([ix, iy + 3.0, 2.0, 2.0], *icon_col);
-                draw.fill([ix + 3.0, iy + 3.0, 2.0, 2.0], *icon_col);
-                draw.styled_text_scaled(label, [x + 18.0, ry + 4.5], 0xFFE2_E8F0, 0.78, false);
-                let vw = draw.styled_text_width_scaled(val, 0.76);
-                draw.styled_text_scaled(val, [x + w - vw - 8.0, ry + 4.5], 0xFF8C_98AB, 0.76, false);
+                crate::icons::draw_icon_centered(draw, crate::icons::IconKind::Potions, x + 16.0, ry + 9.0, *icon_col);
+                draw.styled_text_scaled(label, [x + 28.0, ry + 5.0], 0xFFE2_E8F0, 0.85, false);
+                let vw = draw.styled_text_width_scaled(val, 0.80);
+                draw.styled_text_scaled(val, [x + w - vw - 10.0, ry + 5.0], 0xFF94_A8C4, 0.80, false);
             }
-            *right_bot_y -= h + 6.0;
+            *right_bot_y -= h + 8.0;
         }
     }
 

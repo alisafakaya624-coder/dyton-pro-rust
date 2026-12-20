@@ -167,48 +167,14 @@ fn draw_rounded_rect_with_segs(
 }
 
 // ============================================================================
-// 1. Rounded Rectangles & Gradients
+// 1. Analytical 2D SDF Anti-Aliased Rounded Rectangles & Gradients
 // ============================================================================
 
-/// Draws a smooth anti-aliased rounded rectangle using high-segment corner chords
-/// plus a 0.65px subpixel outer feather ring (eliminates jagged stair-stepping without MSAA).
-pub fn draw_rounded_rect(
-    draw: &mut dyn DrawContext,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    radius: f32,
-    argb: u32,
-) {
-    let r = if radius.is_finite() {
-        radius.max(0.0).min(w * 0.5).min(h * 0.5)
-    } else {
-        0.0
-    };
-    let segs = corner_segments(r);
-    let a = (argb >> 24) & 0xFF;
-    if r >= 2.5 && a >= 48 && w >= 12.0 && h >= 12.0 {
-        let aa_col = with_alpha(argb, ((a as f32) * 0.34).round().clamp(4.0, 92.0) as u8);
-        draw_rounded_border_segs(
-            draw,
-            x - 0.5,
-            y - 0.5,
-            w + 1.0,
-            h + 1.0,
-            r + 0.5,
-            0.65,
-            aa_col,
-            segs,
-        );
-    }
-    draw_rounded_rect_with_segs(draw, x, y, w, h, r, argb, segs);
-}
-
-/// Draws a vertical gradient inside a smooth rounded rectangle.
-/// Top and bottom curved caps interpolate smoothly per strip while the center body uses
-/// hardware-interpolated `fill_gradient`.
-pub fn draw_rounded_rect_gradient(
+/// Internal 2D SDF exact-coverage horizontal-row rasterizer for filled rounded rects & vertical gradients.
+/// Produces mathematically smooth Skia/Figma-grade anti-aliased curves on non-MSAA framebuffers
+/// with zero stair-stepping and zero polygon overlap seams.
+#[allow(clippy::too_many_arguments)]
+fn draw_rounded_rect_sdf(
     draw: &mut dyn DrawContext,
     x: f32,
     y: f32,
@@ -224,83 +190,147 @@ pub fn draw_rounded_rect_gradient(
     if (top_argb >> 24) == 0 && (bot_argb >> 24) == 0 {
         return;
     }
+
+    let x0 = x.round();
+    let y0 = y.round();
+    let x1 = (x + w).round();
+    let y1 = (y + h).round();
+    let rw = x1 - x0;
+    let rh = y1 - y0;
+    if rw < 1.0 || rh < 1.0 {
+        return;
+    }
+
     let r = if radius.is_finite() {
-        radius.max(0.0).min(w * 0.5).min(h * 0.5)
+        radius.max(0.0).min(rw * 0.5).min(rh * 0.5)
     } else {
         0.0
     };
     if r < 0.75 {
-        draw.fill_gradient([x, y, w, h], top_argb, bot_argb);
+        if top_argb == bot_argb {
+            draw.fill([x0, y0, rw, rh], top_argb);
+        } else {
+            draw.fill_gradient([x0, y0, rw, rh], top_argb, bot_argb);
+        }
         return;
     }
 
-    let segs = corner_segments(r);
-    // Top cap strips
-    for i in 0..segs {
-        let a0 = FRAC_PI_2 * (i as f32 / segs as f32);
-        let a1 = FRAC_PI_2 * ((i + 1) as f32 / segs as f32);
-        let y0 = y + r * (1.0 - a0.cos());
-        let y1 = y + r * (1.0 - a1.cos());
-        let in0 = r * (1.0 - a0.sin());
-        let in1 = r * (1.0 - a1.sin());
-        let t_mid = ((0.5 * (y0 + y1) - y) / h).clamp(0.0, 1.0);
-        let col = lerp_color(top_argb, bot_argb, t_mid);
-        if (col >> 24) != 0 {
-            draw.quad(
-                [
-                    [x + in0, y0],
-                    [x + w - in0, y0],
-                    [x + w - in1, y1],
-                    [x + in1, y1],
-                ],
-                col,
-            );
+    let r_rows = (r.ceil() as i32).min((rh * 0.5).floor() as i32).max(1);
+    let solid = top_argb == bot_argb;
+
+    for dy in 0..r_rows {
+        let fy = dy as f32;
+        let py = fy + 0.5;
+        let dy_c = r - py;
+        let c_top = if solid {
+            top_argb
+        } else {
+            lerp_color(top_argb, bot_argb, (py / rh).clamp(0.0, 1.0))
+        };
+        let c_bot = if solid {
+            top_argb
+        } else {
+            lerp_color(top_argb, bot_argb, ((rh - py) / rh).clamp(0.0, 1.0))
+        };
+
+        let mut solid_dx = r_rows;
+        for dx in 0..r_rows {
+            let px = dx as f32 + 0.5;
+            let dx_c = r - px;
+            let dist = (dx_c * dx_c + dy_c * dy_c).sqrt();
+            let cov = (r - dist + 0.5).clamp(0.0, 1.0);
+            if cov >= 0.985 {
+                solid_dx = dx;
+                break;
+            }
+            if cov > 0.03 {
+                let lx = x0 + dx as f32;
+                let rx = x1 - 1.0 - dx as f32;
+                if (c_top >> 24) != 0 {
+                    let aa = scale_alpha(c_top, cov);
+                    if (aa >> 24) != 0 {
+                        draw.fill([lx, y0 + fy, 1.0, 1.0], aa);
+                        if rx > lx + 0.5 {
+                            draw.fill([rx, y0 + fy, 1.0, 1.0], aa);
+                        }
+                    }
+                }
+                let by = y1 - 1.0 - fy;
+                if by > y0 + fy + 0.5 && (c_bot >> 24) != 0 {
+                    let aa = scale_alpha(c_bot, cov);
+                    if (aa >> 24) != 0 {
+                        draw.fill([lx, by, 1.0, 1.0], aa);
+                        if rx > lx + 0.5 {
+                            draw.fill([rx, by, 1.0, 1.0], aa);
+                        }
+                    }
+                }
+            }
+        }
+
+        let span_x = x0 + solid_dx as f32;
+        let span_w = (rw - 2.0 * solid_dx as f32).max(0.0);
+        if span_w >= 1.0 {
+            if (c_top >> 24) != 0 {
+                draw.fill([span_x, y0 + fy, span_w, 1.0], c_top);
+            }
+            let by = y1 - 1.0 - fy;
+            if by > y0 + fy + 0.5 && (c_bot >> 24) != 0 {
+                draw.fill([span_x, by, span_w, 1.0], c_bot);
+            }
         }
     }
 
-    // Center gradient body
-    let mid_h = (h - 2.0 * r).max(0.0);
-    if mid_h > 0.001 {
-        let t_top = (r / h).clamp(0.0, 1.0);
-        let t_bot = ((h - r) / h).clamp(0.0, 1.0);
-        draw.fill_gradient(
-            [x, y + r, w, mid_h],
-            lerp_color(top_argb, bot_argb, t_top),
-            lerp_color(top_argb, bot_argb, t_bot),
-        );
-    }
-
-    // Bottom cap strips
-    let by = y + h - r;
-    for i in 0..segs {
-        let b0 = FRAC_PI_2 * (i as f32 / segs as f32);
-        let b1 = FRAC_PI_2 * ((i + 1) as f32 / segs as f32);
-        let y0 = by + r * b0.sin();
-        let y1 = by + r * b1.sin();
-        let in0 = r * (1.0 - b0.cos());
-        let in1 = r * (1.0 - b1.cos());
-        let t_mid = ((0.5 * (y0 + y1) - y) / h).clamp(0.0, 1.0);
-        let col = lerp_color(top_argb, bot_argb, t_mid);
-        if (col >> 24) != 0 {
-            draw.quad(
-                [
-                    [x + in0, y0],
-                    [x + w - in0, y0],
-                    [x + w - in1, y1],
-                    [x + in1, y1],
-                ],
-                col,
+    let mid_y = y0 + r_rows as f32;
+    let mid_h = (rh - 2.0 * r_rows as f32).max(0.0);
+    if mid_h >= 1.0 {
+        if solid {
+            draw.fill([x0, mid_y, rw, mid_h], top_argb);
+        } else {
+            let t_top = (r_rows as f32 / rh).clamp(0.0, 1.0);
+            let t_bot = ((rh - r_rows as f32) / rh).clamp(0.0, 1.0);
+            draw.fill_gradient(
+                [x0, mid_y, rw, mid_h],
+                lerp_color(top_argb, bot_argb, t_top),
+                lerp_color(top_argb, bot_argb, t_bot),
             );
         }
     }
 }
 
+/// Draws a smooth analytical 2D SDF anti-aliased rounded rectangle.
+pub fn draw_rounded_rect(
+    draw: &mut dyn DrawContext,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    argb: u32,
+) {
+    draw_rounded_rect_sdf(draw, x, y, w, h, radius, argb, argb);
+}
+
+/// Draws a vertical gradient inside a smooth analytical 2D SDF anti-aliased rounded rectangle.
+pub fn draw_rounded_rect_gradient(
+    draw: &mut dyn DrawContext,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    top_argb: u32,
+    bot_argb: u32,
+) {
+    draw_rounded_rect_sdf(draw, x, y, w, h, radius, top_argb, bot_argb);
+}
+
 // ============================================================================
-// 2. Smooth Rounded Borders & Multi-Layer Drop Shadows
+// 2. Smooth Analytical SDF Rounded Borders & Multi-Layer Drop Shadows
 // ============================================================================
 
-/// Draws a crisp rounded outline around windows, cards, pills, and search bars
-/// using `draw.quad` corner arc rings and seam-free straight edge segments.
+/// Draws a crisp analytical 2D SDF anti-aliased rounded outline around windows, cards,
+/// pills, and search bars with seamless corner-to-edge continuity.
 pub fn draw_rounded_border(
     draw: &mut dyn DrawContext,
     x: f32,
@@ -324,141 +354,95 @@ fn draw_rounded_border_segs(
     radius: f32,
     thickness: f32,
     argb: u32,
-    segs: usize,
+    _segs: usize,
 ) {
     if !is_valid_rect(x, y, w, h) || !thickness.is_finite() || (argb >> 24) == 0 {
         return;
     }
-    let t = safe_clamp(thickness, 0.25, w.min(h) * 0.5);
+
+    let x0 = x.round();
+    let y0 = y.round();
+    let x1 = (x + w).round();
+    let y1 = (y + h).round();
+    let rw = x1 - x0;
+    let rh = y1 - y0;
+    if rw < 1.0 || rh < 1.0 {
+        return;
+    }
+
+    let t = safe_clamp(thickness, 0.5, rw.min(rh) * 0.5);
     let r_out = if radius.is_finite() {
-        radius.max(0.0).min(w * 0.5).min(h * 0.5)
+        radius.max(0.0).min(rw * 0.5).min(rh * 0.5)
     } else {
         0.0
     };
 
     if r_out < 0.75 {
-        draw.fill([x, y, w, t], argb);
-        draw.fill([x, y + h - t, w, t], argb);
-        let side_h = (h - 2.0 * t).max(0.0);
+        draw.fill([x0, y0, rw, t], argb);
+        draw.fill([x0, y1 - t, rw, t], argb);
+        let side_h = (rh - 2.0 * t).max(0.0);
         if side_h > 0.001 {
-            draw.fill([x, y + t, t, side_h], argb);
-            draw.fill([x + w - t, y + t, t, side_h], argb);
+            draw.fill([x0, y0 + t, t, side_h], argb);
+            draw.fill([x1 - t, y0 + t, t, side_h], argb);
         }
         return;
     }
 
-    let segs = segs.max(4);
+    let r_cells = (r_out.ceil() as i32).min((rw * 0.5).floor() as i32).min((rh * 0.5).floor() as i32).max(1);
     let r_in = (r_out - t).max(0.0);
 
-    // 4 corner arc rings (clockwise in screen space: +x right, +y down)
-    // Top-Right (-pi/2 -> 0), Bottom-Right (0 -> pi/2), Bottom-Left (pi/2 -> pi), Top-Left (pi -> 3pi/2)
-    let corners = [
-        (
-            x + w - r_out,
-            y + r_out,
-            -FRAC_PI_2,
-            0.0_f32,
-            [x + w - t, y + t],
-        ),
-        (
-            x + w - r_out,
-            y + h - r_out,
-            0.0_f32,
-            FRAC_PI_2,
-            [x + w - t, y + h - t],
-        ),
-        (
-            x + r_out,
-            y + h - r_out,
-            FRAC_PI_2,
-            FRAC_PI_2 * 2.0,
-            [x + t, y + h - t],
-        ),
-        (
-            x + r_out,
-            y + r_out,
-            FRAC_PI_2 * 2.0,
-            FRAC_PI_2 * 3.0,
-            [x + t, y + t],
-        ),
-    ];
-
-    for (cx, cy, a_start, a_end, inner_fallback) in corners {
-        for i in 0..segs {
-            let t0 = i as f32 / segs as f32;
-            let t1 = (i + 1) as f32 / segs as f32;
-            let ang0 = a_start + (a_end - a_start) * t0;
-            let ang1 = a_start + (a_end - a_start) * t1;
-            let (s0, c0) = ang0.sin_cos();
-            let (s1, c1) = ang1.sin_cos();
-            let p_out0 = [cx + r_out * c0, cy + r_out * s0];
-            let p_out1 = [cx + r_out * c1, cy + r_out * s1];
-            let (p_in0, p_in1) = if r_out >= t {
-                (
-                    [cx + r_in * c0, cy + r_in * s0],
-                    [cx + r_in * c1, cy + r_in * s1],
-                )
+    // Analytical 2D SDF ring coverage across the 4 symmetric corner quadrants (zero stair-stepping!)
+    for dy in 0..r_cells {
+        let dy_c = r_out - (dy as f32 + 0.5);
+        for dx in 0..r_cells {
+            let dx_c = r_out - (dx as f32 + 0.5);
+            let dist = (dx_c * dx_c + dy_c * dy_c).sqrt();
+            let outer_cov = (r_out - dist + 0.5).clamp(0.0, 1.0);
+            if outer_cov <= 0.03 {
+                continue;
+            }
+            let inner_cov = if r_in > 0.0 {
+                (dist - r_in + 0.5).clamp(0.0, 1.0)
             } else {
-                (inner_fallback, inner_fallback)
+                1.0
             };
-            draw.quad([p_out0, p_out1, p_in1, p_in0], argb);
+            let cov = outer_cov * inner_cov;
+            if cov <= 0.03 {
+                continue;
+            }
+            let col = scale_alpha(argb, cov);
+            if (col >> 24) == 0 {
+                continue;
+            }
+            let lx = x0 + dx as f32;
+            let rx = x1 - 1.0 - dx as f32;
+            let ty = y0 + dy as f32;
+            let by = y1 - 1.0 - dy as f32;
+            draw.fill([lx, ty, 1.0, 1.0], col);
+            if rx > lx + 0.5 {
+                draw.fill([rx, ty, 1.0, 1.0], col);
+            }
+            if by > ty + 0.5 {
+                draw.fill([lx, by, 1.0, 1.0], col);
+                if rx > lx + 0.5 {
+                    draw.fill([rx, by, 1.0, 1.0], col);
+                }
+            }
         }
     }
 
-    // Straight edges connecting the corner arcs with zero overlap
-    let h_span = (w - 2.0 * r_out).max(0.0);
-    let v_span = (h - 2.0 * r_out).max(0.0);
-
-    if r_out >= t {
-        if h_span > 0.001 {
-            draw.fill([x + r_out, y, h_span, t], argb);
-            draw.fill([x + r_out, y + h - t, h_span, t], argb);
-        }
-        if v_span > 0.001 {
-            draw.fill([x, y + r_out, t, v_span], argb);
-            draw.fill([x + w - t, y + r_out, t, v_span], argb);
-        }
-    } else {
-        if h_span > 0.001 {
-            draw.quad(
-                [
-                    [x + r_out, y],
-                    [x + w - r_out, y],
-                    [x + w - t, y + t],
-                    [x + t, y + t],
-                ],
-                argb,
-            );
-            draw.quad(
-                [
-                    [x + t, y + h - t],
-                    [x + w - t, y + h - t],
-                    [x + w - r_out, y + h],
-                    [x + r_out, y + h],
-                ],
-                argb,
-            );
-        }
-        if v_span > 0.001 {
-            draw.quad(
-                [
-                    [x, y + r_out],
-                    [x + t, y + t],
-                    [x + t, y + h - t],
-                    [x, y + h - r_out],
-                ],
-                argb,
-            );
-            draw.quad(
-                [
-                    [x + w - t, y + t],
-                    [x + w, y + r_out],
-                    [x + w, y + h - r_out],
-                    [x + w - t, y + h - t],
-                ],
-                argb,
-            );
-        }
+    // Crisp straight connecting edges (exact boundary match with zero overlap!)
+    let rf = r_cells as f32;
+    let h_span = (rw - 2.0 * rf).max(0.0);
+    let v_span = (rh - 2.0 * rf).max(0.0);
+    let t_snap = t.round().max(1.0);
+    if h_span >= 1.0 {
+        draw.fill([x0 + rf, y0, h_span, t_snap], argb);
+        draw.fill([x0 + rf, y1 - t_snap, h_span, t_snap], argb);
+    }
+    if v_span >= 1.0 {
+        draw.fill([x0, y0 + rf, t_snap, v_span], argb);
+        draw.fill([x1 - t_snap, y0 + rf, t_snap, v_span], argb);
     }
 }
 
@@ -532,18 +516,45 @@ pub fn draw_rounded_shadow(
 // 3. Circles & Ambient Radial Glows
 // ============================================================================
 
-/// Draws a smooth anti-aliased filled circle with subpixel outer AA halo (zero jagged edges).
+/// Draws a smooth analytical 2D SDF anti-aliased filled circle (zero jagged edges).
 pub fn draw_circle(draw: &mut dyn DrawContext, cx: f32, cy: f32, r: f32, argb: u32) {
     if !is_valid_point(cx, cy) || !r.is_finite() || r < 0.4 || (argb >> 24) == 0 {
         return;
     }
-    let segs = corner_segments(r).max(8);
-    let a = (argb >> 24) & 0xFF;
-    if r >= 2.0 && a >= 48 {
-        let aa = with_alpha(argb, ((a as f32) * 0.34).round().clamp(4.0, 92.0) as u8);
-        draw_circle_outline(draw, cx, cy, r + 0.45, 0.6, aa);
+    let ir = r.ceil() as i32;
+    let x_min = (cx - ir as f32).floor() as i32;
+    let x_max = (cx + ir as f32).ceil() as i32;
+    let y_min = (cy - ir as f32).floor() as i32;
+    let y_max = (cy + ir as f32).ceil() as i32;
+    for py in y_min..=y_max {
+        let dy = (py as f32 + 0.5) - cy;
+        let mut solid_start: Option<i32> = None;
+        let mut solid_end: i32 = x_min;
+        for px in x_min..=x_max {
+            let dx = (px as f32 + 0.5) - cx;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let cov = (r - dist + 0.5).clamp(0.0, 1.0);
+            if cov >= 0.985 {
+                if solid_start.is_none() {
+                    solid_start = Some(px);
+                }
+                solid_end = px;
+            } else {
+                if let Some(sx) = solid_start.take() {
+                    draw.fill([sx as f32, py as f32, (solid_end - sx + 1) as f32, 1.0], argb);
+                }
+                if cov > 0.03 {
+                    let aa = scale_alpha(argb, cov);
+                    if (aa >> 24) != 0 {
+                        draw.fill([px as f32, py as f32, 1.0, 1.0], aa);
+                    }
+                }
+            }
+        }
+        if let Some(sx) = solid_start {
+            draw.fill([sx as f32, py as f32, (solid_end - sx + 1) as f32, 1.0], argb);
+        }
     }
-    draw_rounded_rect_with_segs(draw, cx - r, cy - r, r * 2.0, r * 2.0, r, argb, segs);
 }
 
 /// Draws a smooth circular ring outline using `draw.quad` arc segments.
@@ -975,21 +986,13 @@ pub fn draw_prism_liquid_panel(
     // 1. Tight subtle elevation shadow (clean depth without muddy haze)
     draw_rounded_shadow(draw, x, y, w, h, r, 3.0, 1.5, 48, a_mul);
 
-    // 2. Luminous non-black Frosted Slate-Navy Glass surface (NEVER pitch black!)
+    // 2. Luminous non-black Frosted Slate-Navy Glass surface (NEVER pitch black, ZERO straight lines!)
     let _ = (secondary_accent, time_sec, bg);
     let glass_top = scale_alpha(0xD01D_2A42, a_mul);
     let glass_bot = scale_alpha(0xDA16_2136, a_mul);
     draw_rounded_rect_gradient(draw, x, y, w, h, r, glass_top, glass_bot);
 
-    // 3. Crisp 1px top inner glass reflection
-    if eff > 0.02 && w > r * 2.0 + 4.0 {
-        draw.fill(
-            [x + r, y + 0.5, (w - r * 2.0).max(0.0), 1.0],
-            scale_alpha(0x2EFF_FFFF, a_mul),
-        );
-    }
-
-    // 4. Clean 1px frosted glass border
+    // 3. Clean 1px analytical SDF rounded frosted glass border (follows all 4 corners seamlessly)
     let border_col = lerp_color(0x2EFF_FFFF, with_alpha(accent, 0x66), (eff * 0.35).clamp(0.0, 0.55));
     draw_rounded_border(draw, x, y, w, h, r, 1.0, scale_alpha(border_col, a_mul));
 }
@@ -1414,232 +1417,30 @@ pub fn draw_dyton_emblem(
     );
 }
 
-/// Draws crisp modern vector icons for all 11 `ModuleCategory` variants.
+/// Draws crisp 4x-supersampled 16x16 anti-aliased icons for all `ModuleCategory` variants.
 pub fn draw_modern_category_icon(
     draw: &mut dyn DrawContext,
     cat: ModuleCategory,
     cx: f32,
     cy: f32,
     color: u32,
-    dim_color: u32,
+    _dim_color: u32,
 ) {
     if !is_valid_point(cx, cy) {
         return;
     }
-
-    match cat {
-        ModuleCategory::Combat => {
-            // Sleek diagonal blade + beveled crossguard & pommel
-            draw.quad(
-                [
-                    [cx + 3.8, cy - 4.4],
-                    [cx + 4.7, cy - 3.3],
-                    [cx - 1.2, cy + 2.6],
-                    [cx - 2.3, cy + 1.5],
-                ],
-                color,
-            );
-            draw.quad(
-                [
-                    [cx - 3.6, cy + 0.4],
-                    [cx - 2.6, cy - 0.6],
-                    [cx + 0.6, cy + 2.6],
-                    [cx - 0.4, cy + 3.6],
-                ],
-                dim_color,
-            );
-            draw_circle(draw, cx - 3.3, cy + 3.3, 1.3, color);
-        }
-        ModuleCategory::Movement => {
-            // Aerodynamic double-chevron >>
-            draw.quad(
-                [
-                    [cx - 4.4, cy - 3.6],
-                    [cx - 2.4, cy - 3.6],
-                    [cx + 0.4, cy],
-                    [cx - 1.6, cy],
-                ],
-                dim_color,
-            );
-            draw.quad(
-                [
-                    [cx - 1.6, cy],
-                    [cx + 0.4, cy],
-                    [cx - 2.4, cy + 3.6],
-                    [cx - 4.4, cy + 3.6],
-                ],
-                dim_color,
-            );
-            draw.quad(
-                [
-                    [cx - 0.4, cy - 3.6],
-                    [cx + 1.6, cy - 3.6],
-                    [cx + 4.4, cy],
-                    [cx + 2.4, cy],
-                ],
-                color,
-            );
-            draw.quad(
-                [
-                    [cx + 2.4, cy],
-                    [cx + 4.4, cy],
-                    [cx + 1.6, cy + 3.6],
-                    [cx - 0.4, cy + 3.6],
-                ],
-                color,
-            );
-        }
-        ModuleCategory::Render => {
-            // Stylized geometric eye (4 strictly convex lid quads) + glowing iris
-            draw.quad(
-                [
-                    [cx - 4.8, cy],
-                    [cx, cy - 3.6],
-                    [cx, cy - 2.3],
-                    [cx - 3.2, cy],
-                ],
-                dim_color,
-            );
-            draw.quad(
-                [
-                    [cx, cy - 3.6],
-                    [cx + 4.8, cy],
-                    [cx + 3.2, cy],
-                    [cx, cy - 2.3],
-                ],
-                dim_color,
-            );
-            draw.quad(
-                [
-                    [cx + 3.2, cy],
-                    [cx + 4.8, cy],
-                    [cx, cy + 3.6],
-                    [cx, cy + 2.3],
-                ],
-                dim_color,
-            );
-            draw.quad(
-                [
-                    [cx - 4.8, cy],
-                    [cx - 3.2, cy],
-                    [cx, cy + 2.3],
-                    [cx, cy + 3.6],
-                ],
-                dim_color,
-            );
-            draw_circle(draw, cx, cy, 1.85, color);
-            draw_circle(draw, cx, cy, 0.75, darken(color, 0.55));
-        }
-        ModuleCategory::Vfx => {
-            // Symmetric 4-point star flare + twinkle orb
-            draw.quad(
-                [
-                    [cx, cy - 4.8],
-                    [cx + 1.25, cy],
-                    [cx, cy + 4.8],
-                    [cx - 1.25, cy],
-                ],
-                color,
-            );
-            draw.quad(
-                [
-                    [cx - 4.8, cy],
-                    [cx, cy - 1.25],
-                    [cx + 4.8, cy],
-                    [cx, cy + 1.25],
-                ],
-                color,
-            );
-            draw_circle(draw, cx + 3.3, cy - 3.3, 1.15, dim_color);
-        }
-        ModuleCategory::Player => {
-            // Rounded head + sleek pill shoulders
-            draw_circle(draw, cx, cy - 2.3, 1.9, color);
-            draw_rounded_rect(draw, cx - 3.9, cy + 0.4, 7.8, 3.6, 1.8, dim_color);
-        }
-        ModuleCategory::World => {
-            // Isometric 3-face cube
-            draw.quad(
-                [
-                    [cx, cy - 4.4],
-                    [cx + 4.2, cy - 2.0],
-                    [cx, cy + 0.4],
-                    [cx - 4.2, cy - 2.0],
-                ],
-                color,
-            );
-            draw.quad(
-                [
-                    [cx - 4.2, cy - 1.6],
-                    [cx, cy + 0.8],
-                    [cx, cy + 4.4],
-                    [cx - 4.2, cy + 2.0],
-                ],
-                dim_color,
-            );
-            draw.quad(
-                [
-                    [cx + 4.2, cy - 1.6],
-                    [cx + 4.2, cy + 2.0],
-                    [cx, cy + 4.4],
-                    [cx, cy + 0.8],
-                ],
-                darken(color, 0.30),
-            );
-        }
-        ModuleCategory::Misc => {
-            // Minimalist 2x2 rounded bento grid
-            draw_rounded_rect(draw, cx - 4.0, cy - 4.0, 3.4, 3.4, 1.0, color);
-            draw_rounded_rect(draw, cx + 0.6, cy - 4.0, 3.4, 3.4, 1.0, dim_color);
-            draw_rounded_rect(draw, cx - 4.0, cy + 0.6, 3.4, 3.4, 1.0, dim_color);
-            draw_rounded_rect(draw, cx + 0.6, cy + 0.6, 3.4, 3.4, 1.0, color);
-        }
-        ModuleCategory::Hud => {
-            // Sleek rounded HUD frame + live bar widgets
-            draw_rounded_border(draw, cx - 4.5, cy - 3.6, 9.0, 7.2, 1.6, 1.0, dim_color);
-            draw_rounded_rect(draw, cx - 2.8, cy - 1.9, 5.6, 1.5, 0.7, color);
-            draw_rounded_rect(draw, cx - 2.8, cy + 0.6, 2.5, 1.4, 0.7, color);
-            draw_rounded_rect(draw, cx + 0.4, cy + 0.6, 2.4, 1.4, 0.7, dim_color);
-        }
-        ModuleCategory::Ui => {
-            // Dual sleek slider / toggle bars with circular knobs
-            draw_rounded_rect(draw, cx - 4.2, cy - 2.5, 8.4, 1.6, 0.8, dim_color);
-            draw_circle(draw, cx + 1.8, cy - 1.7, 1.6, color);
-            draw_rounded_rect(draw, cx - 4.2, cy + 1.1, 8.4, 1.6, 0.8, dim_color);
-            draw_circle(draw, cx - 1.8, cy + 1.9, 1.6, color);
-        }
-        ModuleCategory::Config => {
-            // Rounded profile card / preset chip
-            draw_rounded_rect(draw, cx - 3.8, cy - 4.0, 7.6, 8.0, 1.5, dim_color);
-            draw.fill([cx - 2.2, cy - 2.4, 4.4, 1.4], color);
-            draw.fill([cx - 2.2, cy + 0.2, 4.4, 1.2], color);
-            draw.fill([cx - 2.2, cy + 2.0, 3.0, 1.0], color);
-        }
-        ModuleCategory::Diagnostics => {
-            // Telemetry ECG pulse waveform
-            draw.fill([cx - 4.8, cy + 0.4, 2.1, 1.2], dim_color);
-            draw.quad(
-                [
-                    [cx - 2.8, cy + 1.4],
-                    [cx - 1.1, cy - 3.8],
-                    [cx + 0.1, cy - 3.8],
-                    [cx - 1.6, cy + 1.4],
-                ],
-                color,
-            );
-            draw.quad(
-                [
-                    [cx - 1.1, cy - 3.8],
-                    [cx + 0.1, cy - 3.8],
-                    [cx + 2.1, cy + 3.2],
-                    [cx + 0.9, cy + 3.2],
-                ],
-                color,
-            );
-            draw.fill([cx + 1.9, cy + 0.4, 2.9, 1.2], dim_color);
-            draw_circle(draw, cx + 4.2, cy + 1.0, 1.1, color);
-        }
-    }
+    let kind = match cat {
+        ModuleCategory::Combat => crate::icons::IconKind::Combat,
+        ModuleCategory::Movement => crate::icons::IconKind::Movement,
+        ModuleCategory::Render | ModuleCategory::Vfx => crate::icons::IconKind::Render,
+        ModuleCategory::Player | ModuleCategory::World => crate::icons::IconKind::Player,
+        ModuleCategory::Misc
+        | ModuleCategory::Hud
+        | ModuleCategory::Ui
+        | ModuleCategory::Config
+        | ModuleCategory::Diagnostics => crate::icons::IconKind::Client,
+    };
+    crate::icons::draw_icon_centered(draw, kind, cx, cy, color);
 }
 
 // ============================================================================
@@ -1755,7 +1556,7 @@ mod tests {
 
         let total = draw.fills + draw.gradients + draw.quads;
         assert!(
-            total > 100 && total < 2200,
+            total > 100 && total < 5500,
             "unexpected primitive count: {total}"
         );
         assert_eq!(draw.clip_depth, 0, "unbalanced push_clip/pop_clip");
@@ -1864,7 +1665,7 @@ mod tests {
         );
         assert_eq!(draw.clip_depth, 0, "unbalanced clip in prism liquid glass");
         assert!(!draw.clip_underflow);
-        assert!(draw.quads > 10 && draw.fills > 5 && draw.gradients >= 2);
+        assert!(draw.fills > 20 && draw.gradients >= 1);
 
         // NaN / degenerate safety
         for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -20.0, 0.0] {

@@ -141,70 +141,6 @@ fn hud_offset(state: &DytonState, id: &str) -> [f32; 2] {
     state.hud_offsets.get(id).copied().unwrap_or([0.0, 0.0])
 }
 
-/// Non-blocking Linux MPRIS (`playerctl`) media snapshot for the Now Playing Prism Liquid Glass card.
-#[derive(Debug, Clone, Default)]
-struct NowPlayingMedia {
-    playing: bool,
-    title: String,
-    artist: String,
-    progress: f32,
-}
-
-static NOW_PLAYING_STATE: OnceLock<Mutex<NowPlayingMedia>> = OnceLock::new();
-#[cfg(not(test))]
-static NOW_PLAYING_SPAWNED: OnceLock<()> = OnceLock::new();
-
-fn read_now_playing_nonblocking() -> Option<NowPlayingMedia> {
-    #[cfg(not(test))]
-    NOW_PLAYING_SPAWNED.get_or_init(|| {
-        let store = NOW_PLAYING_STATE.get_or_init(|| Mutex::new(NowPlayingMedia::default()));
-        let _ = std::thread::Builder::new()
-            .name("dyton-mpris".to_string())
-            .spawn(move || loop {
-                let mut next = NowPlayingMedia::default();
-                if let Ok(out) = std::process::Command::new("playerctl")
-                    .args([
-                        "metadata",
-                        "--format",
-                        "{{status}}|||{{title}}|||{{artist}}|||{{position}}|||{{mpris:length}}",
-                    ])
-                    .output()
-                {
-                    if out.status.success() {
-                        let txt = String::from_utf8_lossy(&out.stdout);
-                        let parts: Vec<&str> = txt.trim().split("|||").collect();
-                        if parts.len() >= 3 && !parts[1].trim().is_empty() {
-                            next.playing = parts[0].eq_ignore_ascii_case("Playing");
-                            next.title = parts[1].trim().to_string();
-                            next.artist = parts[2].trim().to_string();
-                            let pos_us = parts.get(3).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
-                            let len_us = parts.get(4).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
-                            next.progress = if len_us > 1000.0 {
-                                (pos_us / len_us).clamp(0.0, 1.0) as f32
-                            } else {
-                                0.0
-                            };
-                        }
-                    }
-                }
-                if let Ok(mut guard) = store.lock() {
-                    *guard = next;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(2000));
-            });
-    });
-
-    let guard = NOW_PLAYING_STATE
-        .get_or_init(|| Mutex::new(NowPlayingMedia::default()))
-        .lock()
-        .ok()?;
-    if guard.title.is_empty() {
-        None
-    } else {
-        Some(guard.clone())
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CachedBlockKind {
     Ignore,
@@ -599,9 +535,7 @@ pub fn handle_render_level_stage(
     let block_esp_any = !state.cached_esp_blocks.is_empty();
     let block_highlight = state.is_enabled("block_highlight");
     let trails_on = state.is_enabled("trails") && state.trail_points.len() >= 2;
-    let waypoints_on = state.is_enabled("waypoints")
-        && state.is_enabled("waypoint_store")
-        && !state.waypoints.is_empty();
+    let waypoints_on = state.is_enabled("waypoints") && !state.waypoints.is_empty();
 
     let entity_esp_any = esp_overlay || player_esp || chams || heat_color;
     if !entity_esp_any && !block_esp_any && !block_highlight && !trails_on && !waypoints_on {
@@ -967,7 +901,11 @@ pub fn handle_gui_render_post(
     event: &mut GuiRenderPostEvent<'_>,
     state: &mut DytonState,
 ) {
-    let size = event.batch.size();
+    let raw_size = event.batch.size();
+    let ui_scale = crate::ui_scale::detect_ui_scale(raw_size);
+    let mut phys = crate::ui_scale::PhysicalDrawContext::new(event.batch, ui_scale);
+    let draw: &mut dyn DrawContext = &mut phys;
+    let size = draw.size();
     if size[0].is_finite() && size[1].is_finite() && size[0] > 0.0 && size[1] > 0.0 {
         state.gui.last_screen_size = size;
     }
@@ -985,7 +923,6 @@ pub fn handle_gui_render_post(
     let theme = state.current_theme();
     let cam = host.camera();
 
-    // Prism Liquid Glass HUD parameters (live-controlled via `click_gui` settings)
     let hud_prism = state.get_bool("click_gui", "hud_prism_glass", true);
     let prism_intensity = if hud_prism {
         state.get_float("click_gui", "prism_intensity", 1.0).clamp(0.0, 1.8) as f32
@@ -995,97 +932,53 @@ pub fn handle_gui_render_post(
     let prism_speed = state.get_float("click_gui", "prism_speed", 1.0).clamp(0.0, 3.0) as f32;
     let prism_time = (now_ms as f32 * 0.001) * prism_speed;
 
-    // Update live target snapshot from crosshair entity if hovering one
     refresh_live_target(host, state, cam.as_ref(), now_ms);
 
-    // Reset recorded HUD bounding boxes for this frame (used by interactive `hud_editor`)
     if let Ok(mut store) = hud_rects_store().lock() {
         store.clear();
     }
 
-    // 0. WorldTheme subtle sky tint gradient along the upper horizon
     if state.is_enabled("world_theme") && !state.gui.open {
         let sky = state.get_color("world_theme", "sky_color", 0xFF1A_1B3A);
         let top = with_alpha(sky, 0x38);
-        event
-            .batch
-            .fill_gradient([0.0, 0.0, sw, (sh * 0.28).max(40.0)], top, 0x0000_0000);
+        draw.fill_gradient([0.0, 0.0, sw, (sh * 0.28).max(40.0)], top, 0x0000_0000);
     }
 
-    // 1. 3D World-Anchored Overhead Player Info Cards & Waypoint Labels
     if state.is_enabled("nametags") {
-        draw_nametags(
-            host,
-            event.batch,
-            state,
-            sw,
-            sh,
-            cam.as_ref(),
-            theme,
-            prism_time,
-            prism_intensity,
-            now_ms,
-        );
+        draw_nametags(host, draw, state, sw, sh, cam.as_ref(), theme, prism_time, prism_intensity, now_ms);
     }
     if state.is_enabled("waypoints") && !state.waypoints.is_empty() {
-        draw_waypoint_labels(host, event.batch, state, sw, sh, cam.as_ref());
+        draw_waypoint_labels(host, draw, state, sw, sh, cam.as_ref());
     }
 
-    // 5-Zone Auto-Stack Layout Cursors (zero widget overlap across all resolutions)
-    let mut top_center_y = 8.0_f32;
-    let mut left_top_y = 10.0_f32;
-    let mut left_bot_y = (sh - 10.0).max(40.0);
-    let mut right_top_y = 10.0_f32;
-    let mut right_bot_y = (sh - 10.0).max(40.0);
+    let mut top_center_y = 10.0_f32;
+    let mut left_top_y = 12.0_f32;
+    let mut left_bot_y = (sh - 12.0).max(40.0);
+    let mut right_top_y = 12.0_f32;
+    let mut right_bot_y = (sh - 12.0).max(40.0);
 
-    // 1b. Top-Center Unified Compass Ribbon (with live Waypoints!)
     let mut compass_drawn = false;
     if state.is_enabled("coords_hud") && state.get_bool("coords_hud", "compass", true) {
         if let Some(ref c) = cam {
             let [ox, oy] = hud_offset(state, "compass");
-            draw_compass_hud(
-                event.batch,
-                sw,
-                c,
-                state,
-                theme,
-                ox,
-                oy,
-                &mut top_center_y,
-                prism_time,
-                prism_intensity,
-            );
+            draw_compass_hud(draw, sw, c, state, theme, ox, oy, &mut top_center_y, prism_time, prism_intensity);
             compass_drawn = true;
         }
     }
 
-    // 2. Watermark (minimal dark floating badge matching ClickGUI columns)
     let watermark_on = state.is_enabled("watermark");
     if watermark_on {
         let title = format!("DYTON  •  {} FPS", state.current_fps);
-        let tw = event.batch.styled_text_width(&title) + 20.0;
+        let tw = draw.styled_text_width(&title) + 22.0;
         let [ox, oy] = hud_offset(state, "watermark");
-        let wx = (10.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
-        let wy = (left_top_y + oy).clamp(4.0, (sh - 22.0).max(4.0));
-        draw_hud_card(
-            event.batch,
-            wx,
-            wy,
-            tw,
-            20.0,
-            theme,
-            true,
-            prism_time,
-            prism_intensity,
-        );
-        event
-            .batch
-            .styled_text(&title, [wx + 9.0, wy + 5.5], 0xFFF8_FAFC, false);
-        record_hud_rect("watermark", "Watermark", [wx, wy, tw, 20.0]);
-        left_top_y += 25.0;
+        let wx = (12.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
+        let wy = (left_top_y + oy).clamp(4.0, (sh - 26.0).max(4.0));
+        draw_hud_card(draw, wx, wy, tw, 24.0, theme, false, prism_time, prism_intensity);
+        draw.styled_text(&title, [wx + 11.0, wy + 5.5], 0xFFF8_FAFC, false);
+        record_hud_rect("watermark", "Watermark", [wx, wy, tw, 24.0]);
+        left_top_y += 30.0;
     }
 
-    // 3. Telemetry strip (FPS only if watermark is off, plus Speed / TPS / Perf)
     let show_fps = state.is_enabled("fps_hud") && !watermark_on;
     let show_speed = state.is_enabled("speed_meter");
     let show_tps = state.is_enabled("tps_hud");
@@ -1102,145 +995,74 @@ pub fn handle_gui_render_post(
             parts.push(format!("TPS {:.1}", state.server_tps));
         }
         if show_perf {
-            parts.push(format!(
-                "{:.1}ms • MSPT {:.1}",
-                state.last_frame_delta_ms, state.server_mspt
-            ));
+            parts.push(format!("{:.1}ms • MSPT {:.1}", state.last_frame_delta_ms, state.server_mspt));
         }
         let line = parts.join("  •  ");
-        let w = event.batch.styled_text_width(&line) + 16.0;
+        let w = draw.styled_text_width(&line) + 20.0;
         let [ox, oy] = hud_offset(state, "telemetry");
-        let tx = (10.0 + ox).clamp(4.0, (sw - w - 4.0).max(4.0));
-        let ty = (left_top_y + oy).clamp(4.0, (sh - 19.0).max(4.0));
-        draw_hud_card(
-            event.batch,
-            tx,
-            ty,
-            w,
-            17.0,
-            theme,
-            false,
-            prism_time + 0.18,
-            prism_intensity,
-        );
-        event
-            .batch
-            .styled_text(&line, [tx + 8.0, ty + 4.5], 0xFFD8_E2F0, false);
-        record_hud_rect("telemetry", "FPS/Hız/TPS", [tx, ty, w, 17.0]);
-        left_top_y += 22.0;
+        let tx = (12.0 + ox).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let ty = (left_top_y + oy).clamp(4.0, (sh - 24.0).max(4.0));
+        draw_hud_card(draw, tx, ty, w, 22.0, theme, false, prism_time + 0.18, prism_intensity);
+        draw.styled_text(&line, [tx + 10.0, ty + 4.5], 0xFFD8_E2F0, false);
+        record_hud_rect("telemetry", "Stats", [tx, ty, w, 22.0]);
+        left_top_y += 28.0;
     }
 
     if state.is_enabled("ping_hud") {
-        draw_ping_hud(event.batch, state, sw, sh, &theme, &mut left_top_y);
+        draw_ping_hud(draw, state, sw, sh, &theme, &mut left_top_y);
     }
 
-    // 3b. Compact Inventory HUD summary if enabled
     if state.is_enabled("inventory_hud") {
         if let Some(lp) = host.local_player() {
             if let Some(inv) = lp.inventory(host) {
                 let used = inv.len();
-                let line = format!("Envanter: {used} eşya");
-                let w = event.batch.styled_text_width(&line) + 16.0;
+                let line = format!("Inventory: {used} items");
+                let w = draw.styled_text_width(&line) + 20.0;
                 let [ox, oy] = hud_offset(state, "inventory");
-                let ix = (10.0 + ox).clamp(4.0, (sw - w - 4.0).max(4.0));
-                let iy = (left_top_y + oy).clamp(4.0, (sh - 18.0).max(4.0));
-                draw_hud_card(
-                    event.batch,
-                    ix,
-                    iy,
-                    w,
-                    17.0,
-                    theme,
-                    false,
-                    prism_time + 0.34,
-                    prism_intensity,
-                );
-                event
-                    .batch
-                    .styled_text(&line, [ix + 8.0, iy + 4.5], 0xFFD8_E2F0, false);
-                record_hud_rect("inventory", "Envanter", [ix, iy, w, 17.0]);
-                left_top_y += 22.0;
+                let ix = (12.0 + ox).clamp(4.0, (sw - w - 4.0).max(4.0));
+                let iy = (left_top_y + oy).clamp(4.0, (sh - 24.0).max(4.0));
+                draw_hud_card(draw, ix, iy, w, 22.0, theme, false, prism_time + 0.34, prism_intensity);
+                draw.styled_text(&line, [ix + 10.0, iy + 4.5], 0xFFD8_E2F0, false);
+                record_hud_rect("inventory", "Inventory", [ix, iy, w, 22.0]);
+                left_top_y += 28.0;
             }
         }
     }
 
-    // 4. Keystrokes HUD (live Smoked-Obsidian W/A/S/D/SPACE + LMB/RMB)
     if state.is_enabled("keystrokes_hud") {
         let [ox, oy] = hud_offset(state, "keystrokes");
-        let kx = (10.0 + ox).clamp(4.0, (sw - 74.0).max(4.0));
-        let ky = (left_top_y + oy).clamp(4.0, (sh - 86.0).max(4.0));
-        let ks_h = draw_keystrokes(
-            event.batch,
-            kx,
-            ky,
-            state,
-            theme,
-            prism_time,
-            prism_intensity,
-        );
-        record_hud_rect("keystrokes", "Tuş Göstergesi", [kx, ky, 72.0, ks_h]);
-        left_top_y += ks_h + 7.0;
+        let kx = (12.0 + ox).clamp(4.0, (sw - 80.0).max(4.0));
+        let ky = (left_top_y + oy).clamp(4.0, (sh - 96.0).max(4.0));
+        let ks_h = draw_keystrokes(draw, kx, ky, state, theme, prism_time, prism_intensity);
+        record_hud_rect("keystrokes", "Keystrokes", [kx, ky, 72.0, ks_h]);
+        left_top_y += ks_h + 8.0;
     }
 
-    // 5. Radar HUD (2D mini-radar rotated by player yaw)
     if state.is_enabled("radar_hud") {
         let sz = state.get_int("radar_hud", "size", 88).clamp(60, 140) as f32;
         let [ox, oy] = hud_offset(state, "radar");
-        let rx = (10.0 + ox).clamp(4.0, (sw - sz - 4.0).max(4.0));
+        let rx = (12.0 + ox).clamp(4.0, (sw - sz - 4.0).max(4.0));
         let ry = (left_top_y + oy).clamp(4.0, (sh - sz - 4.0).max(4.0));
-        draw_radar_hud(
-            host,
-            event.batch,
-            rx,
-            ry,
-            state,
-            cam.as_ref(),
-            theme,
-            prism_time,
-            prism_intensity,
-        );
-        record_hud_rect("radar", "2B Radar", [rx, ry, sz, sz]);
-        left_top_y += sz + 7.0;
+        draw_radar_hud(host, draw, rx, ry, state, cam.as_ref(), theme, prism_time, prism_intensity);
+        record_hud_rect("radar", "Radar", [rx, ry, sz, sz]);
+        left_top_y += sz + 8.0;
     }
 
-    // 5b. Diagnostics Dock & Combat Log (top-left auto-stack, never overlapping)
-    draw_diagnostics_dock(host, event.batch, state, sw, sh, &theme, &mut left_top_y);
     if state.is_enabled("combat_log") && state.get_bool("combat_log", "show_card", true) {
-        draw_combat_log_hud(event.batch, state, sw, sh, now_ms, &theme, &mut left_top_y, prism_intensity);
+        draw_combat_log_hud(draw, state, sw, sh, now_ms, &theme, &mut left_top_y, prism_intensity);
     }
 
-    // 5c. Live Schematic & Materials Checklist HUD Card (top-left stack during preview/build)
     if !state.gui.open {
-        draw_builder_materials_hud(
-            event.batch,
-            state,
-            sw,
-            sh,
-            theme,
-            prism_time,
-            prism_intensity,
-            &mut left_top_y,
-        );
+        draw_builder_materials_hud(draw, state, sw, sh, theme, prism_time, prism_intensity, &mut left_top_y);
     }
 
-    // 6. Top-Right Zone: Minimap first, then Gameplay-only ArrayList cleanly below it
     if state.is_enabled("minimap_hud") {
-        draw_minimap_hud(host, event.batch, state, sw, sh, &theme, &mut right_top_y, prism_intensity);
+        draw_minimap_hud(host, draw, state, sw, sh, &theme, &mut right_top_y, prism_intensity);
     }
     if state.is_enabled("array_list") {
-        draw_array_list(
-            event.batch,
-            state,
-            sw,
-            sh,
-            right_top_y,
-            theme,
-            prism_time,
-            prism_intensity,
-        );
+        draw_array_list(draw, state, sw, sh, right_top_y, theme, prism_time, prism_intensity);
     }
 
-    // 7. Bottom-Left Zone (stacks upward: Coords -> Spotify/NowPlaying -> Audio Spectrum)
     if state.is_enabled("coords_hud") {
         if let Some(ref c) = cam {
             let [cx, cy, cz] = c.position;
@@ -1249,147 +1071,76 @@ pub fn handle_gui_render_post(
             let coord_text = if is_nether {
                 format!(
                     "XYZ: {:.1}, {:.1}, {:.1}  [{}]  •  OW: {:.0}, {:.0}",
-                    cx,
-                    cy,
-                    cz,
-                    dir,
-                    cx * 8.0,
-                    cz * 8.0
+                    cx, cy, cz, dir, cx * 8.0, cz * 8.0
                 )
             } else {
                 format!(
                     "XYZ: {:.1}, {:.1}, {:.1}  [{}]  •  Nether: {:.0}, {:.0}",
-                    cx,
-                    cy,
-                    cz,
-                    dir,
-                    cx / 8.0,
-                    cz / 8.0
+                    cx, cy, cz, dir, cx / 8.0, cz / 8.0
                 )
             };
-            let tw = event.batch.styled_text_width(&coord_text) + 18.0;
+            let tw = draw.styled_text_width(&coord_text) + 20.0;
             let [ox, oy] = hud_offset(state, "coords");
-            let cx_hud = (10.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
-            let y = (left_bot_y - 18.0 + oy).clamp(4.0, (sh - 20.0).max(4.0));
-            draw_hud_card(
-                event.batch,
-                cx_hud,
-                y,
-                tw,
-                18.0,
-                theme,
-                true,
-                prism_time + 0.52,
-                prism_intensity,
-            );
-            event
-                .batch
-                .styled_text(&coord_text, [cx_hud + 8.0, y + 4.8], 0xFFE2_E8F0, false);
-            record_hud_rect("coords", "Koordinatlar", [cx_hud, y, tw, 18.0]);
-            left_bot_y -= 23.0;
+            let cx_hud = (12.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
+            let y = (left_bot_y - 22.0 + oy).clamp(4.0, (sh - 24.0).max(4.0));
+            draw_hud_card(draw, cx_hud, y, tw, 22.0, theme, false, prism_time + 0.52, prism_intensity);
+            draw.styled_text(&coord_text, [cx_hud + 10.0, y + 4.5], 0xFFE2_E8F0, false);
+            record_hud_rect("coords", "Coords", [cx_hud, y, tw, 22.0]);
+            left_bot_y -= 28.0;
         }
     }
 
-    // Deduplicated Music Widget: Spotify HUD takes priority over legacy logo_widget.now_playing
     if state.is_enabled("spotify_hud") {
-        draw_spotify_hud(event.batch, state, sw, sh, now_ms, &theme, prism_time, &mut left_bot_y, prism_intensity);
-    } else if state.is_enabled("logo_widget") && state.get_bool("logo_widget", "now_playing", true) {
-        if let Some(media) = read_now_playing_nonblocking() {
-            let [ox, oy] = hud_offset(state, "now_playing");
-            draw_now_playing_hud(
-                event.batch,
-                10.0 + ox,
-                left_bot_y - 32.0 + oy,
-                sw,
-                sh,
-                &media,
-                theme,
-                prism_time,
-                prism_intensity,
-            );
-            left_bot_y -= 38.0;
-        }
+        draw_spotify_hud(draw, state, sw, sh, now_ms, &theme, prism_time, &mut left_bot_y, prism_intensity);
     }
     if state.is_enabled("audio_reactive") && state.get_bool("audio_reactive", "show_visualizer", true) {
-        draw_audio_visualizer_hud(event.batch, state, sw, sh, &theme, &mut left_bot_y, prism_intensity);
+        draw_audio_visualizer_hud(draw, state, sw, sh, &theme, &mut left_bot_y, prism_intensity);
     }
 
-    // 8. Center Combat Focus (around hotbar & crosshair)
     if state.is_enabled("armor_hud") {
-        draw_armor_hud(
-            host,
-            event.batch,
-            sw,
-            sh,
-            theme,
-            prism_time,
-            prism_intensity,
-        );
+        draw_armor_hud(host, draw, sw, sh, theme, prism_time, prism_intensity);
     }
     if state.is_enabled("gear_manager") && state.get_bool("gear_manager", "warn_missing", true) {
-        draw_gear_manager_hud(event.batch, state, sw, sh, now_ms, prism_intensity);
+        draw_gear_manager_hud(draw, state, sw, sh, now_ms, prism_intensity);
     }
     if state.is_enabled("sound_locator") {
-        draw_sound_locator_hud(host, event.batch, sw, sh, now_ms, &theme, prism_intensity);
+        draw_sound_locator_hud(host, draw, sw, sh, now_ms, &theme, prism_intensity);
     }
     if state.is_enabled("totem_counter") {
-        draw_totem_counter_hud(event.batch, state, sw, sh, now_ms, &theme, prism_intensity);
-    }
-    if state.is_enabled("custom_flame") && state.local_on_fire {
-        draw_custom_flame_hud(event.batch, state, sw, sh, prism_time, &theme);
+        draw_totem_counter_hud(draw, state, sw, sh, now_ms, &theme, prism_intensity);
     }
     if state.is_enabled("target_hud") {
         if let Some(ref target) = state.last_target {
             if now_ms.saturating_sub(target.updated_ms) <= TARGET_HUD_HOLD_MS {
-                draw_target_hud(
-                    event.batch,
-                    target,
-                    sw,
-                    sh,
-                    theme,
-                    prism_time,
-                    prism_intensity,
-                );
+                draw_target_hud(draw, target, sw, sh, theme, prism_time, prism_intensity);
             }
         }
     }
     if state.is_enabled("crosshair_plus") {
-        draw_crosshair_plus(event.batch, sw * 0.5, sh * 0.5, state.bps_speed, theme);
+        draw_crosshair_plus(draw, sw * 0.5, sh * 0.5, state.bps_speed, theme);
     }
     if state.is_enabled("hit_marker") && state.hit_marker_until_ms > now_ms {
         let remain = (state.hit_marker_until_ms - now_ms) as f32;
         let alpha_t = (remain / 220.0).clamp(0.0, 1.0);
-        draw_hit_marker(event.batch, sw * 0.5, sh * 0.5, alpha_t);
+        draw_hit_marker(draw, sw * 0.5, sh * 0.5, alpha_t);
     }
 
-    // 9. Top-Center secondary banners (PathBot & PearlCatch stack below Compass)
     if state.is_enabled("path_bot") {
-        draw_path_bot_hud(event.batch, state, sw, sh, &theme, &mut top_center_y, prism_intensity);
+        draw_path_bot_hud(draw, state, sw, sh, &theme, &mut top_center_y, prism_intensity);
     }
     if state.is_enabled("pearl_catch") {
-        draw_pearl_catch_banner(event.batch, sw, now_ms, &theme, &mut top_center_y, prism_intensity);
+        draw_pearl_catch_banner(draw, sw, now_ms, &theme, &mut top_center_y, prism_intensity);
     }
 
-    // 10. Bottom-Right Auto-Stack (Notifications -> HandGlow -> SysGraph/Potions -> PvP Bot)
     if state.is_enabled("notifications") && !state.notifications.is_empty() {
-        draw_notifications(
-            event.batch,
-            state,
-            sw,
-            sh,
-            now_ms,
-            theme,
-            prism_time,
-            prism_intensity,
-            &mut right_bot_y,
-        );
+        draw_notifications(draw, state, sw, sh, now_ms, theme, prism_time, prism_intensity, &mut right_bot_y);
     }
     if state.is_enabled("hand_glow") && state.get_bool("hand_glow", "inspect_badge", true) {
-        draw_hand_glow_hud(event.batch, state, sw, sh, prism_time, &theme, &mut right_bot_y, prism_intensity);
+        draw_hand_glow_hud(draw, state, sw, sh, prism_time, &theme, &mut right_bot_y, prism_intensity);
     }
     crate::features::apex_v5::render_hud(
         host,
-        event.batch,
+        draw,
         state,
         sw,
         sh,
@@ -1401,7 +1152,7 @@ pub fn handle_gui_render_post(
         compass_drawn,
     );
     if state.is_enabled("pvp_bot") {
-        draw_pvp_bot_hud(event.batch, state, sw, sh, &theme, &mut right_bot_y, prism_intensity);
+        draw_pvp_bot_hud(draw, state, sw, sh, &theme, &mut right_bot_y, prism_intensity);
     }
 }
 
@@ -1435,8 +1186,8 @@ fn draw_builder_materials_hud(
     let y = (*left_top_y + oy).clamp(4.0, (sh - h - 4.0).max(4.0));
     *left_top_y += h + 7.0;
 
-    draw_hud_card(draw, x, y, w, h, theme, true, prism_time + 0.35, prism_intensity);
-    record_hud_rect("builder_materials", "İnşa Malzemeleri", [x, y, w, h]);
+    draw_hud_card(draw, x, y, w, h, theme, false, prism_time + 0.35, prism_intensity);
+    record_hud_rect("builder_materials", "Builder", [x, y, w, h]);
 
     let title = if snap.active_title.is_empty() {
         "Şematik Malzemeleri"
@@ -1718,15 +1469,9 @@ fn draw_spotify_hud(
     *left_bot_y -= h + 6.0;
 
     let accent = if snap.active && snap.playing { 0xFF1D_B954 } else { with_alpha(theme.accent, 0xFF) };
-    if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD41B_273E);
-        draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
-    } else {
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
-        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
-    }
-    draw.fill([x, y + 4.0, 2.0, h - 8.0], accent);
+    let _ = prism_intensity;
+    draw_rounded_rect_gradient(draw, x, y, w, h, 8.0, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, 8.0, 1.0, 0x2CFF_FFFF);
 
     // Animated 4-bar equalizer / music icon box on the left
     let box_x = x + 9.0;
@@ -1794,25 +1539,18 @@ fn draw_totem_counter_hud(
     let h = 22.0_f32;
     let x = (sw * 0.5 + 100.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
     let y = (sh - 27.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-    record_hud_rect("totem_counter", "Totem Sayacı", [x, y, w, h]);
+    record_hud_rect("totem_counter", "Totems", [x, y, w, h]);
 
     let warn_low = state.get_bool("totem_counter", "warn_low", true) && count <= 1;
     let pulse = (((now_ms as f32) * 0.008).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
     let border_col = if warn_low {
         with_alpha(0xFFFF_4D6D, (0x66 as f32 + pulse * 0x88 as f32) as u8)
     } else {
-        0x24FF_FFFF
+        0x2CFF_FFFF
     };
-
-    if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xD41B_273E);
-        draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, border_col);
-    } else {
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], border_col);
-        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
-    }
-    draw.fill([x, y + 3.0, 2.0, h - 6.0], if warn_low { 0xFFFB_7185 } else { with_alpha(theme.accent, 0xFF) });
+    let _ = (theme, prism_intensity);
+    draw_rounded_rect_gradient(draw, x, y, w, h, 7.0, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, 7.0, 1.0, border_col);
 
     // Crisp 8x8 pixel-art Totem of Undying icon (emerald eyes!)
     draw_gear_pixel_icon(draw, x + 6.0, y + 3.0, 16.0, 5, "minecraft:totem_of_undying");
@@ -1826,33 +1564,6 @@ fn draw_totem_counter_hud(
         0xFF4A_DE80
     };
     draw.styled_text_scaled(&txt, [x + 27.0, y + 6.0], txt_col, 0.94, false);
-}
-
-fn draw_custom_flame_hud(
-    draw: &mut dyn DrawContext,
-    state: &DytonState,
-    sw: f32,
-    sh: f32,
-    prism_time: f32,
-    theme: &ThemePalette,
-) {
-    let strip_h = (state.get_float("custom_flame", "height", 26.0) as f32).clamp(10.0, 72.0);
-    let (base_col, tip_col) = match state.get_str("custom_flame", "color_mode", "prism") {
-        "ember" => (0xBBFF_5A1F, 0x88FF_C145),
-        "cyan" => (0xBB00_D4FF, 0x8856_F086),
-        "crimson" => (0xBBFF_2A55, 0x88FF_7A90),
-        _ => (with_alpha(theme.accent, 0xAA), with_alpha(prism_secondary_accent(theme.accent), 0x80)),
-    };
-    let cols = 28usize;
-    let col_w = sw / (cols as f32);
-    for i in 0..cols {
-        let wave = ((prism_time * 7.5 + (i as f32) * 0.65).sin() * 0.5 + 0.5)
-            * ((prism_time * 4.1 - (i as f32) * 0.35).cos() * 0.5 + 0.5);
-        let h_i = strip_h * (0.45 + 0.55 * wave);
-        let x = (i as f32) * col_w;
-        draw.fill([x, sh - h_i * 0.55, col_w + 0.5, h_i * 0.55], base_col);
-        draw.fill([x, sh - h_i, col_w + 0.5, h_i * 0.45], tip_col);
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1884,18 +1595,9 @@ fn draw_hand_glow_hud(
     let y = (*right_bot_y - h).clamp(4.0, (sh - h - 4.0).max(4.0));
     *right_bot_y -= h + 6.0;
 
-    if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xD21B_273E);
-        draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
-    } else {
-        draw.fill([x, y, w, h], 0xD21B_273E);
-        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
-    }
-    draw.fill([x + w - 2.0, y + 3.0, 2.0, h - 6.0], glow_col);
-
-    // Subtle specular glint along top hairline
-    let sweep = ((prism_time * 0.65) % 1.0) * (w - 18.0);
-    draw.fill([x + 6.0 + sweep, y, 14.0, 1.0], with_alpha(glow_col, 0x99));
+    let _ = (prism_time, prism_intensity, glow_col);
+    draw_rounded_rect_gradient(draw, x, y, w, h, 7.0, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, 7.0, 1.0, 0x2CFF_FFFF);
 
     draw_gear_pixel_icon(draw, x + 5.0, y + 3.5, 16.0, 4, raw_item);
     let shown = truncate_hud_text(draw, name, (w - 30.0).max(32.0));
@@ -1962,18 +1664,13 @@ fn draw_pvp_bot_hud(
     let h = 48.0_f32;
     let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
     let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-    record_hud_rect("pvp_bot_hud", "PvP Bot Durumu", [x, y, w, h]);
+    record_hud_rect("pvp_bot_hud", "PvPBot", [x, y, w, h]);
     *right_bot_y -= h + 6.0;
 
     let phase_col = snap.phase.accent_color();
-    if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD41B_273E);
-        draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
-    } else {
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
-    }
-    draw.fill([x, y + 5.0, 2.0, h - 10.0], phase_col);
+    let _ = prism_intensity;
+    draw_rounded_rect_gradient(draw, x, y, w, h, 8.0, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, 8.0, 1.0, 0x2CFF_FFFF);
 
     // Header: PVP BOT + Phase Pill
     draw.styled_text_scaled("PVP BOT", [x + 9.0, y + 6.0], with_alpha(theme.text, 0xFF), 0.84, false);
@@ -2299,17 +1996,12 @@ fn draw_combat_log_hud(
     let h = 46.0_f32;
     let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
     let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-    record_hud_rect("combat_log", "PvP Maç Özeti", [x, y, w, h]);
+    record_hud_rect("combat_log", "CombatLog", [x, y, w, h]);
     *left_top_y += h + 7.0;
 
-    if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD41B_273E);
-        draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
-    } else {
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
-    }
-    draw.fill([x, y + 5.0, 2.0, h - 10.0], with_alpha(theme.accent, 0xFF));
+    let _ = (theme, prism_intensity);
+    draw_rounded_rect_gradient(draw, x, y, w, h, 8.0, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, 8.0, 1.0, 0x2CFF_FFFF);
 
     let hdr = if snap.opponent.is_empty() {
         format!("DUEL • {}s", snap.duration_sec)
@@ -2345,17 +2037,12 @@ fn draw_path_bot_hud(
     let h = 32.0_f32;
     let x = ((sw - w) * 0.5 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
     let y = (*top_center_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-    record_hud_rect("path_bot_hud", "3B A* Yol Bulucu", [x, y, w, h]);
+    record_hud_rect("path_bot_hud", "PathBot", [x, y, w, h]);
     *top_center_y += h + 5.0;
 
-    if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xD41B_273E);
-        draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
-    } else {
-        draw.fill([x, y, w, h], 0xD41B_273E);
-        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
-    }
-    draw.fill([x, y + 4.0, 2.0, h - 8.0], with_alpha(theme.accent, 0xFF));
+    let _ = prism_intensity;
+    draw_rounded_rect_gradient(draw, x, y, w, h, 7.0, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, 7.0, 1.0, 0x2CFF_FFFF);
     let title = truncate_hud_text(draw, &snap.status_text, w - 16.0);
     draw.styled_text_scaled(&title, [x + 8.0, y + 5.5], with_alpha(theme.accent, 0xFF), 0.82, false);
     let sub = format!("Kalan düğüm: {}  •  Kazılan cevher: {}", snap.remaining_nodes, snap.mined_ores);
@@ -2404,21 +2091,20 @@ fn draw_ping_hud(
 ) {
     let ms = state.server_mspt.round().clamp(1.0, 999.0) as u32;
     let [dx, dy] = state.hud_offsets.get("ping_hud").copied().unwrap_or([0.0, 0.0]);
-    let w = 66.0_f32;
-    let h = 17.0_f32;
-    let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let w = 78.0_f32;
+    let h = 22.0_f32;
+    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
     let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-    record_hud_rect("ping_hud", "Gecikme (Ping)", [x, y, w, h]);
-    *left_top_y += h + 5.0;
+    record_hud_rect("ping_hud", "Ping", [x, y, w, h]);
+    *left_top_y += h + 6.0;
 
+    let _ = theme;
     let dot_col = if ms <= 60 { 0xFF34_D399 } else if ms <= 130 { 0xFFF5_9E0B } else { 0xFFFB_7185 };
-    draw.fill([x, y, w, h], 0xD21B_273E);
-    draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
-    draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-    draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
-    draw.fill([x + 6.0, y + 6.5, 4.0, 4.0], dot_col);
+    draw_rounded_rect_gradient(draw, x, y, w, h, 7.0, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, 7.0, 1.0, 0x2CFF_FFFF);
+    crate::gui_primitives::draw_circle(draw, x + 11.0, y + h * 0.5, 2.6, dot_col);
     let txt = format!("{ms} ms");
-    draw.styled_text_scaled(&txt, [x + 14.0, y + 4.5], 0xFFE2_E8F0, 0.80, false);
+    draw.styled_text_scaled(&txt, [x + 19.0, y + 5.5], 0xFFE2_E8F0, 0.85, false);
 }
 
 static LAST_SOUND_EVENT: OnceLock<Mutex<([f64; 3], String, u64)>> = OnceLock::new();
@@ -2472,63 +2158,6 @@ fn draw_sound_locator_hud(
         draw.fill([x, y, w, 1.0], with_alpha(theme.accent, 0x66));
     }
     draw.styled_text_scaled(&msg, [x + 9.0, y + 4.5], 0xFFF1_F5F9, 0.80, false);
-}
-
-fn draw_diagnostics_dock(
-    host: &dyn ClientHost,
-    draw: &mut dyn DrawContext,
-    state: &DytonState,
-    sw: f32,
-    sh: f32,
-    theme: &ThemePalette,
-    left_top_y: &mut f32,
-) {
-    let mut rows: Vec<String> = Vec::new();
-    if state.is_enabled("mixin_audit") {
-        rows.push("API: Horizon 26.3 mod_api OK (18 hook)".to_string());
-    }
-    if state.is_enabled("event_profiler") {
-        rows.push(format!("Tick: #{} • dt: {:.1}ms", state.client_tick_count, state.last_frame_delta_ms));
-    }
-    if state.is_enabled("network_inspector") {
-        rows.push(format!("TPS: {:.1} • MSPT: {:.1}ms", state.server_tps, state.server_mspt));
-    }
-    if state.is_enabled("entity_inspector") {
-        rows.push(format!("Varlık önbellek: {}", state.server_entity_cache.len()));
-    }
-    if state.is_enabled("chunk_debugger") {
-        rows.push(format!("ESP blokları: {}", state.cached_esp_blocks.len()));
-    }
-    if state.is_enabled("opengl_vulkan_info") {
-        let playing = if host.playing() { "AKTIF" } else { "MENU" };
-        rows.push(format!("GPU: Horizon wgpu ({playing})"));
-    }
-    if state.is_enabled("thread_watchdog") {
-        let ok = if state.last_frame_delta_ms < 50.0 { "STABIL" } else { "YUKSEK" };
-        rows.push(format!("Watchdog: {ok} ({} FPS)", state.current_fps));
-    }
-    if state.is_enabled("crash_shield") && state.crash_shield_recoveries > 0 {
-        rows.push(format!("Kalkan kurtarma: {}", state.crash_shield_recoveries));
-    }
-    if rows.is_empty() {
-        return;
-    }
-    let [dx, dy] = state.hud_offsets.get("diagnostics_dock").copied().unwrap_or([0.0, 0.0]);
-    let w = 178.0_f32;
-    let h = 15.0 + (rows.len() as f32) * 11.5;
-    let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-    record_hud_rect("diagnostics_dock", "Tanılama Paneli", [x, y, w, h]);
-    *left_top_y += h + 7.0;
-
-    draw.fill([x, y, w, h], 0xD21B_273E);
-    draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
-    draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-    draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
-    draw.styled_text_scaled("DIAGNOSTICS", [x + 8.0, y + 3.5], with_alpha(theme.accent, 0xFF), 0.72, false);
-    for (i, line) in rows.iter().enumerate() {
-        draw.styled_text_scaled(line, [x + 8.0, y + 13.5 + (i as f32) * 11.5], 0xFFCB_D5E1, 0.72, false);
-    }
 }
 
 /// `Hooks::compute_fov`: applies optical `zoom` (smooth lerp) and `fov_modifier` multiplier safely within `1..=179`.
@@ -2635,14 +2264,11 @@ pub fn handle_compute_fog_color(
         CACHED_FOG_B.store(rgb[2].to_bits(), Ordering::Relaxed);
         CACHED_FOG_ACTIVE.store(true, Ordering::Relaxed);
     } else if state.is_enabled("custom_sky") {
-        let rgb = custom_sky_fog_rgb(state);
-        *event.rgb = rgb;
-        CACHED_FOG_R.store(rgb[0].to_bits(), Ordering::Relaxed);
-        CACHED_FOG_G.store(rgb[1].to_bits(), Ordering::Relaxed);
-        CACHED_FOG_B.store(rgb[2].to_bits(), Ordering::Relaxed);
-        CACHED_FOG_ACTIVE.store(true, Ordering::Relaxed);
-    } else if state.is_enabled("rain_glow") {
-        let rgb = [0.14_f32, 0.24_f32, 0.38_f32];
+        let rgb = if crate::ui_scale::is_dyton_wgsl_sky_active() {
+            custom_sky_fog_rgb(state)
+        } else {
+            [0.03, 0.05, 0.12]
+        };
         *event.rgb = rgb;
         CACHED_FOG_R.store(rgb[0].to_bits(), Ordering::Relaxed);
         CACHED_FOG_G.store(rgb[1].to_bits(), Ordering::Relaxed);
@@ -2691,7 +2317,11 @@ pub fn handle_render_fog(
         event.fog.color[1] = g;
         event.fog.color[2] = b;
     } else if state.is_enabled("custom_sky") {
-        let [r, g, b] = custom_sky_fog_rgb(state);
+        let [r, g, b] = if crate::ui_scale::is_dyton_wgsl_sky_active() {
+            custom_sky_fog_rgb(state)
+        } else {
+            [0.03, 0.05, 0.12]
+        };
         event.fog.color[0] = r;
         event.fog.color[1] = g;
         event.fog.color[2] = b;
@@ -2757,8 +2387,8 @@ impl BlockScanFlags {
         let ore_esp = state.is_enabled("ore_esp");
         let chest_esp = state.is_enabled("chest_esp");
         let portal_esp = state.is_enabled("end_portal_esp");
-        let xray = (state.is_enabled("xray") && state.is_enabled("xray_blocks")) || state.is_enabled("search_esp");
-        let block_esp = (state.is_enabled("block_esp") && state.is_enabled("search_blocks")) || state.is_enabled("search_esp");
+        let xray = state.is_enabled("xray");
+        let block_esp = state.is_enabled("block_esp");
         let structure_esp = state.is_enabled("structure_esp");
         let spawner_finder = state.is_enabled("spawner_finder");
 
@@ -3151,13 +2781,13 @@ fn draw_hud_card(
     w: f32,
     h: f32,
     theme: ThemePalette,
-    left_accent: bool,
+    _left_accent: bool,
     prism_time: f32,
     prism_intensity: f32,
 ) {
+    let radius = (h * 0.30).clamp(6.0, 9.0);
     if prism_intensity > 0.02 {
         let accent2 = prism_secondary_accent(theme.accent);
-        let radius = (h * 0.28).clamp(4.0, 6.0);
         draw_prism_liquid_panel(
             draw,
             x,
@@ -3172,21 +2802,10 @@ fn draw_hud_card(
             prism_intensity,
             1.0,
         );
-        if left_accent {
-            let bar_h = (h - 6.0).max(4.0);
-            draw.fill([x + 1.0, y + (h - bar_h) * 0.5, 2.0, bar_h], with_alpha(theme.accent, 0xFF));
-        }
         return;
     }
-
-    draw.fill([x, y, w, h], 0xD41B_273E);
-    draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
-    draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
-    draw.fill([x, y, 1.0, h], 0x18FF_FFFF);
-    draw.fill([x + w - 1.0, y, 1.0, h], 0x18FF_FFFF);
-    if left_accent {
-        draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xFF));
-    }
+    draw_rounded_rect_gradient(draw, x, y, w, h, radius, 0xD21D_2A42, 0xDC16_2136);
+    draw_rounded_border(draw, x, y, w, h, radius, 1.0, 0x2CFF_FFFF);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3243,36 +2862,29 @@ fn draw_array_list(
             .then_with(|| a.0.cmp(b.0))
     });
 
-    let _ = prism_time;
+    let _ = (prism_time, prism_intensity);
     let mut y = start_y;
-    let base_h = 14.5_f32;
+    let base_h = 20.0_f32;
     for (idx, (name, text_w, prog)) in rows.into_iter().enumerate() {
         let row_h = (base_h * prog).max(2.0);
         if y + row_h > sh - 60.0 {
             break;
         }
-        let safe_w = text_w.max(name.chars().count() as f32 * 5.6);
-        let box_w = safe_w + 15.0;
+        let safe_w = text_w.max(name.chars().count() as f32 * 6.5);
+        let box_w = safe_w + 18.0;
         let slide_x = (1.0 - prog) * (box_w * 0.45);
-        let x = (sw - box_w - 10.0 + slide_x).max(8.0);
+        let x = (sw - box_w - 12.0 + slide_x).max(8.0);
         let row_accent = shift_accent_brightness(theme.accent, idx);
-        let bg_a = (226.0 * prog) as u8;
+        let bg_a = (212.0 * prog) as u8;
+        let br_a = (68.0 * prog) as u8;
         let txt_a = (255.0 * prog) as u8;
 
-        if prism_intensity > 0.02 {
-            draw_rounded_rect(draw, x, y, box_w, row_h, 3.5, with_alpha(0x001B_273E, bg_a));
-            draw.fill([x + box_w - 2.0, y + 1.5, 2.0, (row_h - 3.0).max(1.0)], with_alpha(row_accent, txt_a));
-            if idx == 0 {
-                draw.fill([x + 3.0, y, (box_w - 6.0).max(0.0), 1.0], with_alpha(0x00FF_FFFF, (26.0 * prog) as u8));
-            }
-        } else {
-            draw.fill([x, y, box_w, row_h], with_alpha(0x001B_273E, bg_a));
-            draw.fill([x + box_w - 2.0, y, 2.0, row_h], with_alpha(row_accent, txt_a));
-        }
+        draw_rounded_rect(draw, x, y, box_w, row_h, 6.0, with_alpha(0x001C_273D, bg_a));
+        draw_rounded_border(draw, x, y, box_w, row_h, 6.0, 1.0, with_alpha(row_accent, br_a));
         if prog > 0.35 {
-            draw.styled_text(name, [x + 6.0, y + 3.0], with_alpha(0x00F1_F5F9, txt_a), false);
+            draw.styled_text(name, [x + 9.0, y + 4.0], with_alpha(0x00F8_FAFC, txt_a), false);
         }
-        y += row_h + 1.5 * prog;
+        y += row_h + 3.0 * prog;
     }
 }
 
@@ -3810,64 +3422,6 @@ fn draw_compass_hud(
         0.88,
         false,
     );
-}
-
-/// Live Linux MPRIS Now Playing Prism Liquid Glass card.
-#[allow(clippy::too_many_arguments)]
-fn draw_now_playing_hud(
-    draw: &mut dyn DrawContext,
-    x_raw: f32,
-    y_raw: f32,
-    sw: f32,
-    sh: f32,
-    media: &NowPlayingMedia,
-    theme: ThemePalette,
-    prism_time: f32,
-    prism_intensity: f32,
-) {
-    let icon = if media.playing { "▸" } else { "||" };
-    let title = if media.title.chars().count() > 24 {
-        let s: String = media.title.chars().take(22).collect();
-        format!("{icon} {s}..")
-    } else {
-        format!("{icon} {}", media.title)
-    };
-    let sub = if media.artist.is_empty() {
-        "Medya Oynatıcı".to_string()
-    } else if media.artist.chars().count() > 26 {
-        let s: String = media.artist.chars().take(24).collect();
-        format!("{s}..")
-    } else {
-        media.artist.clone()
-    };
-    let w = draw
-        .styled_text_width(&title)
-        .max(draw.styled_text_width_scaled(&sub, 0.88))
-        .clamp(124.0, 210.0)
-        + 18.0;
-    let h = 32.0_f32;
-    let x = x_raw.clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = y_raw.clamp(4.0, (sh - h - 4.0).max(4.0));
-
-    draw_hud_card(
-        draw,
-        x,
-        y,
-        w,
-        h,
-        theme,
-        true,
-        prism_time + 0.44,
-        prism_intensity,
-    );
-    draw.styled_text(&title, [x + 9.0, y + 5.0], 0xFFFF_FFFF, false);
-    draw.styled_text_scaled(&sub, [x + 9.0, y + 16.0], 0xFF94_A3B8, 0.88, false);
-    let bw = (w - 18.0).max(10.0);
-    draw_rounded_rect(draw, x + 9.0, y + h - 5.0, bw, 2.5, 1.25, 0x440A_0E1A);
-    let accent2 = prism_secondary_accent(theme.accent);
-    let fw = (bw * media.progress).max(2.0);
-    draw_rounded_rect_gradient(draw, x + 9.0, y + h - 5.0, fw, 2.5, 1.25, theme.accent, accent2);
-    record_hud_rect("now_playing", "Müzik (MPRIS)", [x, y, w, h]);
 }
 
 /// 3D World-Anchored Overhead Player Info Cards (`nametags`):
@@ -4896,17 +4450,11 @@ mod tests {
             focused: true,
         };
         handle_gui_render_post(&host, &mut ev_custom, &mut st);
-        assert!(draw_custom.fills.len() > 200, "Custom Inter font should emit batched fill spans");
-        assert!(
-            draw_custom.quads.len() > 40,
-            "Prism Liquid Glass HUD + hit marker should emit smooth rounded & caustic quads"
-        );
+        assert!(draw_custom.fills.len() > 200, "Custom Inter font & SDF HUD should emit batched fill spans");
 
         // Then verify classic HUD + vanilla font fallback emits exact HUD text strings & 4 hit-marker quads
         for id in [
             "custom_font", "totem_counter", "combat_log", "gear_manager", "ping_hud",
-            "mixin_audit", "event_profiler", "network_inspector", "entity_inspector",
-            "chunk_debugger", "opengl_vulkan_info", "thread_watchdog", "crash_shield",
         ] {
             if let Some(m) = st.get_module_mut(id) {
                 m.enabled = false;

@@ -58,14 +58,14 @@ pub fn apply_preset(state: &mut DytonState, preset_name: &str, now_ms: u64) -> b
             "sprint", "fullbright", "block_highlight", "custom_font", "china_hat",
             "jump_circles", "target_esp", "hit_particles", "watermark", "array_list",
             "coords_hud", "fps_hud", "keystrokes_hud", "speed_meter", "target_hud",
-            "click_gui", "theme_engine", "notifications", "hit_marker", "auto_save",
+            "click_gui", "notifications", "hit_marker", "auto_save",
         ],
         "legit" => &[
-            "aim_assist", "trigger_bot", "w_tap", "auto_block", "keep_sprint",
+            "aim_assist", "trigger_bot", "w_tap", "auto_shield", "keep_sprint",
             "sprint", "fullbright", "block_highlight", "nametags", "armor_hud",
             "target_hud", "watermark", "array_list", "coords_hud", "keystrokes_hud",
             "totem_counter", "cps_hud", "hit_marker", "custom_font",
-            "click_gui", "theme_engine", "notifications", "auto_save",
+            "click_gui", "notifications", "auto_save",
         ],
         "pvp" => &[
             "kill_aura", "velocity", "criticals", "reach", "auto_totem", "shield_breaker",
@@ -80,7 +80,7 @@ pub fn apply_preset(state: &mut DytonState, preset_name: &str, now_ms: u64) -> b
             "ribbon_trail", "footstep_rings", "custom_sky", "pearl_predict", "hole_esp",
             "head_cosmetic", "voxel_pet", "loot_esp", "sprint", "fullbright", "block_highlight",
             "watermark", "array_list", "target_hud", "coords_hud", "fps_hud",
-            "click_gui", "theme_engine", "notifications", "hit_marker", "animations",
+            "click_gui", "notifications", "hit_marker", "animations",
             "blur_background", "auto_save",
         ],
         "anarchy" => &[
@@ -101,7 +101,7 @@ pub fn apply_preset(state: &mut DytonState, preset_name: &str, now_ms: u64) -> b
         ],
         "performance" => &[
             "sprint", "fullbright", "no_weather", "fps_hud", "coords_hud",
-            "perf_monitor", "memory_guard", "watermark", "auto_save",
+            "perf_monitor", "watermark", "auto_save",
         ],
         _ => return false,
     };

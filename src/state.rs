@@ -897,76 +897,6 @@ impl DytonState {
     pub fn set_enabled(&mut self, id: &str, enabled: bool, now_ms: u64) -> bool {
         let mut label_opt: Option<&'static str> = None;
         let mut changed = false;
-        if id.eq_ignore_ascii_case("self_test") && enabled {
-            let mut seen = std::collections::HashSet::new();
-            let unique_ok = self.modules.iter().all(|m| seen.insert(m.id));
-            let count = self.modules.len();
-            if let Some(m) = self.get_module_mut("self_test") {
-                m.enabled = false;
-            }
-            self.push_notification(
-                format!(
-                    "Öz-Doğrulama: {count}/{count} modül {}",
-                    if unique_ok && count == 200 { "BAŞARILI" } else { "UYARI" }
-                ),
-                now_ms,
-            );
-            return true;
-        }
-        if id.eq_ignore_ascii_case("backup_restore") && enabled {
-            let dir = std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| std::path::PathBuf::from("."))
-                .join(".local/share/horizon/dyton_backups");
-            let _ = std::fs::create_dir_all(&dir);
-            let dst = dir.join(format!("dyton_backup_{now_ms}.json"));
-            let _ = crate::config::save_to_disk(self);
-            let src = std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| std::path::PathBuf::from("."))
-                .join(".local/share/horizon/dyton_pro.json");
-            let ok = std::fs::copy(&src, &dst).is_ok();
-            if let Some(m) = self.get_module_mut("backup_restore") {
-                m.enabled = false;
-            }
-            self.push_notification(
-                if ok {
-                    format!("Yedek alındı: dyton_backup_{now_ms}.json")
-                } else {
-                    "Yedekleme başarısız (önce ayar kaydedin)".to_string()
-                },
-                now_ms,
-            );
-            return true;
-        }
-        if id.eq_ignore_ascii_case("cloud_export") && enabled {
-            let dst = std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| std::path::PathBuf::from("."))
-                .join(".local/share/horizon/dyton_export.json");
-            let _ = crate::config::save_to_disk(self);
-            let src = std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| std::path::PathBuf::from("."))
-                .join(".local/share/horizon/dyton_pro.json");
-            let ok = std::fs::copy(&src, &dst).is_ok();
-            if let Some(m) = self.get_module_mut("cloud_export") {
-                m.enabled = false;
-            }
-            self.push_notification(
-                if ok {
-                    "Ayarlar dyton_export.json olarak dışa aktarıldı".to_string()
-                } else {
-                    "Dışa aktarım başarısız".to_string()
-                },
-                now_ms,
-            );
-            return true;
-        }
         if id.eq_ignore_ascii_case("panic_mode") && enabled {
             for m in &mut self.modules {
                 match m.category {
@@ -1269,8 +1199,7 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("hitboxes", "Hitboxes", "Hedef ray-AABB seçim zarfını genişletir", false),
                 ("auto_weapon", "AutoWeapon", "Saldırı anında sıcak çubuktaki en güçlü kılıca/baltaya geçer", false),
                 ("auto_gapple", "AutoGapple", "Can düştüğünde otomatik Altın Elma yer", false),
-                ("auto_shield", "AutoShield", "Yakın tehdit algılandığında sol el kalkanını kaldırır", false),
-                ("self_trap", "SelfTrap", "Kristal PvP için baş ve ayak çevresine obsidyen kafes kurar", false),
+                ("auto_shield", "AutoShield", "Raises offhand shield against nearby threats", false),
             ],
         ),
         (
@@ -1314,9 +1243,7 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("no_weather", "NoWeather", "Yağmur, fırtına ve su altı sisini temizler", false),
                 ("mob_esp", "MobESP", "Yalnızca düşman mobların etrafına 3B kutu çizer", false),
                 ("item_esp", "ItemESP", "Yerdeki eşyaları parlayan 3B kutu ile vurgular", false),
-                ("tracers", "Tracers", "Nişangâhtan oyunculara/moblara 3B iz çizgisi çeker", false),
-                ("breadcrumbs", "Breadcrumbs", "Yürüdüğün yolu 3B nokta izleriyle uzun süre gösterir", false),
-                ("search_esp", "SearchESP", "Belirlenen blok türünü 3B neon kutuyla işaretler", false),
+                ("tracers", "Tracers", "3D tracer lines to players and mobs", false),
             ],
         ),
         (
@@ -1346,17 +1273,15 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("heat_color", "HealthColor", "Varlıkları canlı sağlık oranına göre yeşilden kırmızıya vurgular", false),
                 ("totem_counter", "TotemHUD", "Envanter ve sol eldeki Totem sayısını piksel ikonla gösterir", false),
                 ("freelook", "Freelook", "Karakterin yönünü bozmadan kamerayı 360° özgürce döndürür", false),
-                ("capes_library", "Capes", "Sırtta hareketle dalgalanan 3B fiziksel DYTON pelerinleri", false),
-                ("custom_flame", "LowFire", "Yanarken ekranı kaplayan alev yerine alçak profil DYTON şeridi çizer", false),
-                ("zoom", "Zoom", "Yumuşak geçişli optik kamera yakınlaştırması (FOV Zoom)", false),
-                ("hand_glow", "HandGlow", "Eldeki silah/eşyaya DYTON prizma enerji aurası ve inceleme kartı ekler", false),
-                ("audio_reactive", "AudioVFX", "Linux sistem sesini/basını okuyup 3B VFX ve HUD'u ritme göre nabızlandırır", false),
-                ("ghost_replay", "GhostReplay", "Hareketini kaydeder (/dy rec) ve 3B hayalet klonunu oynatır", false),
-                ("cinematic_cam", "CinematicCam", "Catmull-Rom spline ile ReplayMod tarzı akıcı 3B kamera (/dy cam)", false),
-                ("damage_numbers", "DamagePopups", "Vuruşlarda hedef üstünde yüzen hasar etiketi gösterir", false),
-                ("totem_pop_vfx", "TotemPopVFX", "Totem patladığında genişleyen 3B altın-zümrüt şok dalgası çizer", false),
-                ("crosshair_aura", "CrosshairAura", "Nişangâh etrafında müzik bası ve bekleme süresine göre dönen halka", false),
-                ("rain_glow", "Atmosphere", "Dünya sisini canlı neon siber tona boyar", false),
+                ("capes_library", "Capes", "Physics-animated 3D capes", false),
+                ("zoom", "Zoom", "Smooth optical FOV zoom", false),
+                ("hand_glow", "HandGlow", "Prism energy aura and inspect card for held item", false),
+                ("audio_reactive", "AudioVFX", "Linux audio bass reactive VFX & spectrum", false),
+                ("ghost_replay", "GhostReplay", "Record and play back 3D movement ghost (/dy rec)", false),
+                ("cinematic_cam", "CinematicCam", "Catmull-Rom spline camera path (/dy cam)", false),
+                ("damage_numbers", "DamagePopups", "Floating damage indicators on hit", false),
+                ("totem_pop_vfx", "TotemPopVFX", "Expanding 3D shockwave on totem pop", false),
+                ("crosshair_aura", "CrosshairAura", "Dynamic ring around crosshair", false),
             ],
         ),
         (
@@ -1373,11 +1298,9 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("no_rotate", "NoRotate", "Ani kafa çevirme geri dönüşlerini korur", false),
                 ("anti_hunger", "AntiHunger", "Açlık ve bitkinlik kaybını önler", false),
                 ("gear_manager", "GearManager", "Eksik/kırılan zırh uyarısı ve otomatik yedek zırh", true),
-                ("fish_bot", "AutoFish", "Şamandıra batışını yakalayıp otomatik balık ve XP kasar", false),
-                ("auto_drop", "AutoDrop", "Seçili çöp eşyaları periyodik olarak temizler", false),
-                ("auto_repair", "AutoMend", "Hasarlı zırh/eşyayı XP toplarken otomatik öne alır", false),
-                ("no_push", "NoPush", "Varlık ve su itmesini iptal eder", false),
-                ("reach_place", "PlaceReach", "Blok yerleştirme etkileşim menzilini genişletir", false),
+                ("fish_bot", "AutoFish", "Automatic bobber bite detection fishing bot", false),
+                ("auto_repair", "AutoMend", "Swap to mending tools near XP orbs", false),
+                ("no_push", "NoPush", "Cancels entity and water push velocity", false),
             ],
         ),
         (
@@ -1416,90 +1339,61 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("sound_locator", "SoundESP", "Patlama ve tehlike seslerinin yönünü 2B/3B gösterir", false),
                 ("portal_chat", "PortalChat", "Nether portalı içindeyken sohbeti açık tutar", true),
                 ("anti_spam", "AntiSpam", "Tekrarlayan sohbet mesajlarını gruplar", true),
-                ("afk_alerts", "AFKAlerts", "Oyuncu yaklaşınca Linux masaüstü bildirimi (notify-send) gönderir", false),
-                ("auto_gg", "AutoGG", "Düello bitiminde otomatik GG bildirimi gönderir", false),
-                ("auto_excuse", "AutoExcuse", "Ölüm sonrası özelleştirilebilir hızlı mesaj hazırlar", false),
-                ("death_coords", "DeathCoords", "Öldüğün yeri otomatik waypoint olarak kaydeder", false),
-                ("auto_screenshot", "AutoClip", "Totem patlaması veya zaferde otomatik durum kaydı alır", false),
+                ("afk_alerts", "AFKAlerts", "Desktop notification when players approach", false),
+                ("death_coords", "DeathCoords", "Auto-saves death location as waypoint", false),
             ],
         ),
         (
             ModuleCategory::Hud,
             &[
-                ("watermark", "Watermark", "DYTON başlığını gösterir", true),
-                ("array_list", "ArrayList", "Açık modülleri sağ üstte genişliğe göre sıralar", true),
-                ("coords_hud", "Coords", "X/Y/Z, yön ve Nether karşılıklarını çizer", true),
-                ("fps_hud", "FPS", "Gerçek kare hızını gösterir", true),
-                ("armor_hud", "ArmorHUD", "Kuşanılan zırh dayanıklılığını gösterir", true),
-                ("target_hud", "TargetHUD", "Hedefin isim ve sağlık kartını çizer", true),
-                ("radar_hud", "Radar", "Çevredeki varlıkları mini radarda gösterir", false),
-                ("keystrokes_hud", "Keystrokes", "W/A/S/D/Space basım durumunu canlı çizer", true),
-                ("ping_hud", "Ping", "Sunucu gecikmesini milisaniye olarak gösterir", false),
-                ("tps_hud", "TPS", "Sunucu saniye başı tick hızını gösterir", true),
-                ("speed_meter", "Speedometer", "Anlık blok/saniye (BPS) hızını çizer", true),
-                ("inventory_hud", "InventoryHUD", "Ana envanter slotlarını ekranda gösterir", false),
-                ("minimap_hud", "Minimap", "Gerçek blok renkli kuşbakışı mini-harita (oyuncu, spawner ve waypoint)", false),
-                ("sys_graph_hud", "FPSGraph", "Canlı FPS eğri grafiği ve Linux RAM/CPU kullanımı", false),
-                ("clock_hud", "Clock", "Canlı saat ve oyun süresi göstergesi", false),
-                ("biome_hud", "Compass", "Ekran üstünde kayan PUBG/Corz tarzı 360° pusula şeridi", false),
-                ("cps_hud", "CPS", "Canlı sol tık CPS ve zirve CPS kutusu", false),
-                ("potion_hud", "Potions", "Aktif iksir ve hayatta kalma durumlarını gösterir", false),
+                ("watermark", "Watermark", "Floating client watermark & FPS badge", true),
+                ("array_list", "ArrayList", "Sorted active gameplay module list", true),
+                ("coords_hud", "Coords", "X/Y/Z coordinates, facing direction, compass", true),
+                ("fps_hud", "FPS", "Live frame rate indicator", true),
+                ("armor_hud", "ArmorHUD", "Equipped armor durability bar", true),
+                ("target_hud", "TargetHUD", "Locked combat target info card", true),
+                ("radar_hud", "Radar", "2D rotating entity mini-radar", false),
+                ("keystrokes_hud", "Keystrokes", "Live W/A/S/D/Space/Click HUD", true),
+                ("ping_hud", "Ping", "Server tick latency badge", false),
+                ("tps_hud", "TPS", "Server ticks-per-second telemetry", true),
+                ("speed_meter", "Speedometer", "Live blocks-per-second speed", true),
+                ("inventory_hud", "InventoryHUD", "Inventory item count summary", false),
+                ("minimap_hud", "Minimap", "Live top-down colored block minimap", false),
+                ("sys_graph_hud", "FPSGraph", "Live FPS curve & Linux RAM/CPU graph", false),
+                ("clock_hud", "Clock", "Live clock and session uptime", false),
+                ("cps_hud", "CPS", "Live & peak clicks-per-second counter", false),
+                ("potion_hud", "Potions", "Active status & survival card", false),
             ],
         ),
         (
             ModuleCategory::Ui,
             &[
-                ("click_gui", "ClickGUI", "RShift/Insert ile açılan etkileşimli menü", true),
-                ("theme_engine", "ThemeEngine", "Renk paletini yönetir", true),
-                ("hud_editor", "HudEditor", "HUD bileşenlerinin konumlarını ayarlar", false),
-                ("command_palette", "QuickSearch", "/dy ve Ctrl+K komutlarını işler", true),
-                ("notifications", "Notifications", "Modül değişimlerini sağ altta gösterir", true),
-                ("crosshair_plus", "Crosshair", "Dinamik geri bildirimli nişangâh çizer", false),
-                ("hit_marker", "HitMarker", "Vuruş anında nişangâhta X efekti gösterir", true),
-                ("tooltips", "Tooltips", "İpuçlarını fare üzerinde gösterir", true),
-                ("blur_background", "Background", "Arka plan karartma ve video düzenleyici", true),
-                ("grid_snap", "GridSnap", "Panelleri piksel ızgarasına hizalar", true),
-                ("animations", "Animations", "Panel ve bildirim geçişlerini yumuşatır", true),
-                ("logo_widget", "NowPlaying", "Müzik bileşenini çizer", true),
-                ("rainbow_ui", "RainbowUI", "HUD ve ClickGUI vurgu rengini döndürür", false),
-                ("compact_gui", "CompactGUI", "Daha sıkı ClickGUI düzeni", false),
+                ("click_gui", "ClickGUI", "Interactive frosted-glass menu (RShift)", true),
+                ("hud_editor", "HudEditor", "Drag-and-drop HUD widget positioning", false),
+                ("command_palette", "QuickSearch", "Ctrl+K Spotlight & /dy commands", true),
+                ("notifications", "Notifications", "Animated toast notifications", true),
+                ("crosshair_plus", "Crosshair", "Dynamic feedback crosshair", false),
+                ("hit_marker", "HitMarker", "Hit confirmation X marker", true),
+                ("blur_background", "Background", "Custom animated / video ClickGUI backdrop", true),
+                ("grid_snap", "GridSnap", "Snap HUD widgets to 8px grid", true),
+                ("animations", "Animations", "Smooth UI easing & transitions", true),
+                ("rainbow_ui", "RainbowUI", "Animated rainbow UI accent", false),
             ],
         ),
         (
             ModuleCategory::Config,
             &[
-                ("preset_manager", "Presets", "Hazır profilleri uygular", true),
-                ("auto_save", "AutoSave", "Değişiklikleri dyton_pro.json dosyasına saklar", true),
-                ("keybind_profiles", "Keybinds", "Tuş atamalarını çakışmasız yönetir", true),
-                ("i18n_language", "Language", "Dil ayarını yönetir", true),
-                ("cloud_export", "Export", "Yapılandırmayı tek satır JSON olarak dışa aktarır", false),
-                ("backup_restore", "Backup", "Yapılandırma dosyalarını geri yükler", true),
-                ("friend_manager", "Friends", "Savaş modüllerinin vurmayacağı oyuncuları tutar", true),
-                ("macro_engine", "Macros", "Tek tuşla çoklu komut dizisi çalıştırır", false),
-                ("waypoint_store", "WaypointStore", "Dünya yol noktalarını diske yazar", true),
-                ("search_blocks", "BlockFilter", "BlockESP için aranacak blok listesini yönetir", true),
-                ("xray_blocks", "XRayBlocks", "X-Ray modunda görünecek cevherleri belirler", true),
-                ("reset_defaults", "ResetConfig", "Tüm modülleri varsayılan şemaya döndürür", false),
-                ("panic_mode", "Panic", "Tek tıkla tüm aktif modülleri anında kapatır", false),
-                ("profile_hotkey", "ProfileSwap", "Tek komutla profiller arası geçiş sağlar", false),
+                ("auto_save", "AutoSave", "Automatically saves config to disk", true),
+                ("reset_defaults", "ResetConfig", "Resets all modules to default schema", false),
+                ("panic_mode", "Panic", "Instantly disables all active modules", false),
             ],
         ),
         (
             ModuleCategory::Diagnostics,
             &[
-                ("perf_monitor", "PerfMonitor", "Tick ve Render sürelerini izler", true),
-                ("memory_guard", "MemoryGuard", "Sınırlı önbellek ve O(n) döngü koruması", true),
-                ("mixin_audit", "ApiAudit", "Horizon mod_api::Hooks kancalarını doğrular", false),
-                ("event_profiler", "Profiler", "Render ve tick çağrılarını sayar", false),
-                ("network_inspector", "NetInfo", "Ağ etkileşim sıklığını izler", false),
-                ("entity_inspector", "EntityInfo", "Yakındaki varlıkların AABB ve sağlık verisini inceler", false),
-                ("chunk_debugger", "ChunkInfo", "Blok tarama bütçesini ve hızını raporlar", false),
-                ("opengl_vulkan_info", "GpuInfo", "Aktif Horizon wgpu grafik bilgisini izler", false),
-                ("thread_watchdog", "Watchdog", "Kilitlenme ve gecikme anomalilerini yakalar", false),
-                ("crash_shield", "CrashShield", "Modül hatalarını güvenli sınırlarla izole eder", true),
-                ("konami_stealth", "StealthMode", "/dy konami ile tüm görsel arayüzü gizler", false),
-                ("self_test", "SelfTest", "Modül şema ve parite testini çalıştırır", false),
-                ("fps_governor", "FpsGovernor", "FPS düştüğünde 3B VFX çizim bütçesini otomatik dengeler", true),
+                ("perf_monitor", "PerfMonitor", "Frame time and server MSPT monitor", true),
+                ("konami_stealth", "StealthMode", "Hides all client visuals (/dy konami)", false),
+                ("fps_governor", "FpsGovernor", "Auto-balances 3D VFX budget when FPS drops", true),
             ],
         ),
     ];
@@ -1688,8 +1582,8 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
         "custom_sky" => vec![
             SettingDef::enum_opt(
                 "style",
-                "Gökyüzü",
-                "1920x1080 GPU WGSL gökyüzü efekti (17 sahne)",
+                "Sky",
+                "GPU WGSL + 3D Fallback Sky (17 scenes)",
                 "aurora",
                 &[
                     "aurora",
@@ -1711,18 +1605,14 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
                     "sakura_twilight",
                 ],
             ),
-            SettingDef::enum_opt("color_mode", "Renk Kipi", "Gökyüzü renk paleti", "theme", &["theme", "rainbow", "astolfo", "sunset"]),
         ],
         "nametags" => vec![
-            SettingDef::bool_opt("show_self_f5", "F5 Kendini Göster", "3. şahıs (F5) bakışta kendi 3B oyuncu kartını göster", true),
-            SettingDef::bool_opt("show_mobs", "Mob Kartları", "Diğer canlı varlıkların üstünde de kompakt 3B kart göster", true),
-            SettingDef::float_opt("card_scale", "Kart Ölçeği", "3B üst oyuncu kartı boyut çarpanı", 1.0, 0.75, 1.35, 0.05),
+            SettingDef::bool_opt("show_self_f5", "Show Self F5", "Show own nametag in F5 view", true),
+            SettingDef::bool_opt("show_mobs", "Show Mobs", "Show compact nametags above mobs", true),
+            SettingDef::float_opt("card_scale", "Scale", "3D overhead card scale", 1.0, 0.75, 1.35, 0.05),
         ],
         "coords_hud" => vec![
-            SettingDef::bool_opt("compass", "Üst Pusula Barı", "Ekran üst ortasında Skyrim/Apex tarzı kayan pusula + Waypoint barı", true),
-        ],
-        "logo_widget" => vec![
-            SettingDef::bool_opt("now_playing", "Müzik Widget (MPRIS)", "Arka planda çalan şarkıyı Prism Liquid Glass kartında gösterir", true),
+            SettingDef::bool_opt("compass", "Compass", "Top-center scrolling compass bar", true),
         ],
         "pearl_predict" => vec![
             SettingDef::enum_opt("color_mode", "Renk Kipi", "Yörünge küp rengi", "theme", &["theme", "rainbow", "astolfo"]),
@@ -1784,44 +1674,38 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             ),
         ],
         "click_gui" => vec![
-            SettingDef::bool_opt("prism_glass", "Prism Liquid Glass", "ClickGUI yüzeylerinde Prism Liquid Glass kırılma efektini açar", true),
-            SettingDef::bool_opt("hud_prism_glass", "HUD Liquid Glass", "Watermark, TargetHUD, Keystrokes, Radar, Coords ve Bildirimlerde Liquid Glass kullanır", true),
-            SettingDef::float_opt("prism_intensity", "Prizma Yoğunluğu", "Sıvı cam parlaklık ve kromatik kırılma şiddeti", 1.0, 0.3, 1.5, 0.1),
-            SettingDef::float_opt("prism_speed", "Akış Hızı", "Sıvı cam ışık akışı animasyon hızı", 1.0, 0.0, 2.5, 0.25),
+            SettingDef::bool_opt("hud_prism_glass", "HUD Glass", "Frosted glass surface on HUD cards", true),
+            SettingDef::float_opt("prism_intensity", "Glass Alpha", "Frosted glass border accent strength", 1.0, 0.3, 1.5, 0.1),
+            SettingDef::float_opt("prism_speed", "Anim Speed", "UI animation speed multiplier", 1.0, 0.0, 2.5, 0.25),
         ],
         "loot_esp" => vec![
-            SettingDef::float_opt("max_distance", "Menzil", "Ganimet gösterim menzili", 36.0, 12.0, 64.0, 4.0),
-            SettingDef::enum_opt("color_mode", "Renk Kipi", "Çerçeve rengi", "gold", &["gold", "theme", "rainbow"]),
+            SettingDef::float_opt("max_distance", "Range", "Loot ESP range", 36.0, 12.0, 64.0, 4.0),
+            SettingDef::enum_opt("color_mode", "Color", "Box color mode", "gold", &["gold", "theme", "rainbow"]),
         ],
         "spotify_hud" => vec![
-            SettingDef::bool_opt("equalizer", "Ekolayzır Çubukları", "Canlı ses ritmi çubuklarını gösterir", true),
-            SettingDef::bool_opt("progress_bar", "İlerleme Çubuğu", "Parça ilerleme çubuğunu gösterir", true),
+            SettingDef::bool_opt("equalizer", "Equalizer", "Show live audio bars", true),
+            SettingDef::bool_opt("progress_bar", "Progress", "Show track progress bar", true),
         ],
         "spawner_finder" => vec![
-            SettingDef::float_opt("beam_height", "Işık Sütunu", "Spawner dikey ışık sütunu yüksekliği", 32.0, 8.0, 64.0, 4.0),
-            SettingDef::bool_opt("labels", "2B Etiketler", "Spawner mesafe ve etiket kartını gösterir", true),
+            SettingDef::float_opt("beam_height", "Beam Height", "Spawner vertical light beam height", 32.0, 8.0, 64.0, 4.0),
         ],
         "pearl_catch" => vec![
-            SettingDef::float_opt("alert_radius", "Alarm Yarıçapı", "İnci bu menzile düşecekse alarm verir (blok)", 14.0, 4.0, 32.0, 2.0),
-            SettingDef::bool_opt("ground_ring", "3B İniş Halkası", "İniş noktasında nabız atan 3B halka çizer", true),
-        ],
-        "heat_color" => vec![
-            SettingDef::float_opt("max_distance", "Menzil", "Isı rengi görünüm mesafesi", 48.0, 12.0, 96.0, 4.0),
-            SettingDef::bool_opt("low_hp_pulse", "Düşük Can Nabzı", "Can %30 altındayken kırmızı nabız efekti verir", true),
+            SettingDef::float_opt("alert_radius", "Radius", "Pearl danger alert radius", 14.0, 4.0, 32.0, 2.0),
+            SettingDef::bool_opt("ground_ring", "Ring", "Draw 3D landing warning ring", true),
         ],
         "totem_counter" => vec![
-            SettingDef::bool_opt("warn_low", "Düşük Totem Uyarısı", "Totem 1 veya 0 iken kırmızı çerçeve yakar", true),
+            SettingDef::bool_opt("warn_low", "Low Warning", "Highlight red when totems <= 1", true),
         ],
         "freelook" => vec![
-            SettingDef::float_opt("yaw_offset", "Yatay Açı", "Serbest kamera yatay açısı (derece)", 135.0, -180.0, 180.0, 15.0),
-            SettingDef::float_opt("pitch_offset", "Dikey Açı", "Serbest kamera dikey açısı (derece)", 12.0, -60.0, 60.0, 5.0),
-            SettingDef::float_opt("distance", "Kamera Mesafesi", "3. şahıs serbest bakış mesafesi", 4.5, 2.0, 10.0, 0.5),
+            SettingDef::float_opt("yaw_offset", "Yaw", "Freelook yaw offset", 135.0, -180.0, 180.0, 15.0),
+            SettingDef::float_opt("pitch_offset", "Pitch", "Freelook pitch offset", 12.0, -60.0, 60.0, 5.0),
+            SettingDef::float_opt("distance", "Distance", "Third-person distance", 4.5, 2.0, 10.0, 0.5),
         ],
         "capes_library" => vec![
             SettingDef::enum_opt(
                 "style",
-                "Pelerin Tasarımı",
-                "DYTON 3B pelerin teması",
+                "Style",
+                "3D cape design",
                 "dyton_cyber",
                 &[
                     "dyton_cyber",
@@ -1832,70 +1716,62 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
                     "void_starfield",
                 ],
             ),
-            SettingDef::float_opt("wave_amp", "Dalgalanma", "Pelerin rüzgar ve hareket fiziği şiddeti", 1.0, 0.2, 2.0, 0.2),
-        ],
-        "custom_flame" => vec![
-            SettingDef::float_opt("height", "Alev Yüksekliği", "Ekran altındaki şerit yüksekliği (px)", 26.0, 10.0, 64.0, 4.0),
-            SettingDef::enum_opt("color_mode", "Renk Kipi", "Alev paleti", "prism", &["prism", "ember", "cyan", "crimson"]),
+            SettingDef::float_opt("wave_amp", "Wave", "Wind physics amplitude", 1.0, 0.2, 2.0, 0.2),
         ],
         "zoom" => vec![
-            SettingDef::float_opt("target_fov", "Hedef FOV", "Yakınlaştırma görüş açısı (derece)", 24.0, 10.0, 55.0, 2.0),
-            SettingDef::float_opt("smooth", "Yumuşatma", "FOV geçiş yumuşaklığı", 0.22, 0.05, 1.0, 0.05),
+            SettingDef::float_opt("target_fov", "FOV", "Zoom target FOV", 24.0, 10.0, 55.0, 2.0),
+            SettingDef::float_opt("smooth", "Smooth", "FOV interpolation speed", 0.22, 0.05, 1.0, 0.05),
         ],
         "hand_glow" => vec![
-            SettingDef::enum_opt("style", "Aura Stili", "Eldeki eşya enerji stili", "prism", &["prism", "flame", "cyan", "gold"]),
-            SettingDef::bool_opt("inspect_badge", "İnceleme Rozeti", "Sağ altta şık silah inceleme kartı gösterir", true),
+            SettingDef::enum_opt("style", "Style", "Held item energy style", "prism", &["prism", "flame", "cyan", "gold"]),
+            SettingDef::bool_opt("inspect_badge", "Badge", "Show bottom-right inspect badge", true),
         ],
         "pvp_bot" => vec![
-            SettingDef::enum_opt("profile", "Savaş Profili", "Bot saldırganlık ve taktik profili", "legit", &["legit", "aggressive", "crystal", "tank"]),
-            SettingDef::float_opt("acquire_range", "Takip Menzili", "Hedef tarama ve kovalama menzili (blok)", 18.0, 6.0, 48.0, 2.0),
-            SettingDef::float_opt("combat_range", "Vuruş Menzili", "Optimal dairesel strafe mesafesi (blok)", 2.85, 2.0, 3.6, 0.05),
-            SettingDef::float_opt("heal_hp", "İyileşme Eşiği", "Bu canın altında geri çekilip gapple/iksir kullanır", 9.0, 4.0, 16.0, 1.0),
-            SettingDef::bool_opt("strafe", "Dairesel Strafe", "Hedef etrafında yön değiştirerek döner", true),
-            SettingDef::bool_opt("shield_break", "Kalkan Kırıcı", "Kalkan açan rakibe otomatik balta geçirir", true),
-            SettingDef::bool_opt("target_players", "Oyunculara Saldır", "Diğer oyuncuları hedef al", true),
-            SettingDef::bool_opt("target_mobs", "Canavarlara Saldır", "Tek oyunculu test için düşman mobları hedef al", true),
-            SettingDef::bool_opt("debug_3d", "3B Taktik Halka", "Hedef etrafında optimal strafe çemberi çizer", true),
+            SettingDef::enum_opt("profile", "Profile", "Combat bot tactics", "legit", &["legit", "aggressive", "crystal", "tank"]),
+            SettingDef::float_opt("acquire_range", "Range", "Target acquire range", 18.0, 6.0, 48.0, 2.0),
+            SettingDef::float_opt("combat_range", "Combat Range", "Optimal strafe distance", 2.85, 2.0, 3.6, 0.05),
+            SettingDef::float_opt("heal_hp", "Heal HP", "Retreat and heal below HP", 9.0, 4.0, 16.0, 1.0),
+            SettingDef::bool_opt("strafe", "Strafe", "Circle-strafe around target", true),
+            SettingDef::bool_opt("shield_break", "ShieldBreak", "Auto-axe blocking targets", true),
+            SettingDef::bool_opt("target_players", "Players", "Target players", true),
+            SettingDef::bool_opt("target_mobs", "Mobs", "Target hostile mobs", true),
+            SettingDef::bool_opt("debug_3d", "Debug 3D", "Render tactical orbit ring", true),
         ],
         "w_tap" => vec![
-            SettingDef::int_opt("pulse_ticks", "Bırakma Süresi", "Vuruş sonrası ileri bırakma tick sayısı", 2, 1, 5, 1),
+            SettingDef::int_opt("pulse_ticks", "Pulse", "Forward release ticks after hit", 2, 1, 5, 1),
         ],
         "auto_pot" => vec![
-            SettingDef::float_opt("health_threshold", "Can Eşiği", "Bu canın altında iyileştirme iksiri atar", 10.0, 4.0, 16.0, 1.0),
-            SettingDef::int_opt("cooldown_ticks", "Bekleme (Tick)", "İki iksir arasındaki minimum süre", 16, 6, 40, 2),
-        ],
-        "auto_jump_reset" => vec![
-            SettingDef::float_opt("chance", "Tetikleme %", "Hasar anında zıplama olasılığı (100 = her zaman)", 100.0, 25.0, 100.0, 5.0),
+            SettingDef::float_opt("health_threshold", "Health", "Throw splash potion below HP", 10.0, 4.0, 16.0, 1.0),
+            SettingDef::int_opt("cooldown_ticks", "Cooldown", "Ticks between potions", 16, 6, 40, 2),
         ],
         "path_bot" => vec![
-            SettingDef::bool_opt("allow_mine", "Yol Kazma", "Engel bloklarını kırarak geçmesine izin ver", true),
-            SettingDef::bool_opt("avoid_lava", "Lav & Uçurum Koruması", "Lav, ateş ve derin çukurlardan otomatik kaçın", true),
-            SettingDef::bool_opt("draw_path_3d", "3B Rota Çizgisi", "Hesaplanan A* rotasını 3B neon hat olarak gösterir", true),
-            SettingDef::int_opt("max_nodes", "Arama Bütçesi", "A* düğüm arama sınırı", 2400, 400, 6000, 400),
+            SettingDef::bool_opt("allow_mine", "Mine", "Break blocking terrain", true),
+            SettingDef::bool_opt("avoid_lava", "Avoid Lava", "Avoid lava and cliffs", true),
+            SettingDef::bool_opt("draw_path_3d", "Draw Path", "Render 3D A* path", true),
+            SettingDef::int_opt("max_nodes", "Budget", "A* node search budget", 2400, 400, 6000, 400),
         ],
         "minimap_hud" => vec![
-            SettingDef::int_opt("radius", "Harita Yarıçapı", "Taranacak blok yarıçapı", 20, 12, 28, 2),
-            SettingDef::float_opt("size", "Harita Boyutu", "Ekran boyutu (px)", 104.0, 76.0, 148.0, 8.0),
-            SettingDef::bool_opt("rotate", "Bakışa Göre Döndür", "Haritayı oyuncunun baktığı yöne döndürür", true),
-            SettingDef::bool_opt("show_entities", "Varlık Noktaları", "Oyuncu ve mobları haritada gösterir", true),
+            SettingDef::int_opt("radius", "Radius", "Block scan radius", 20, 12, 28, 2),
+            SettingDef::float_opt("size", "Size", "Minimap size (px)", 104.0, 76.0, 148.0, 8.0),
+            SettingDef::bool_opt("show_entities", "Entities", "Show entity dots", true),
         ],
         "audio_reactive" => vec![
-            SettingDef::float_opt("sensitivity", "Bas Hassasiyeti", "Müzik nabız çarpanı", 1.4, 0.4, 3.0, 0.2),
-            SettingDef::bool_opt("show_visualizer", "Spektrum Çubuğu", "Alt-sol köşede canlı 12 bant ses spektrumu çizer", true),
-            SettingDef::bool_opt("affect_vfx", "3B VFX Nabzı", "Pelerin, halka ve parçacıkları müzikle senkronlar", true),
+            SettingDef::float_opt("sensitivity", "Sensitivity", "Bass reactivity multiplier", 1.4, 0.4, 3.0, 0.2),
+            SettingDef::bool_opt("show_visualizer", "Spectrum", "Show 12-band spectrum HUD", true),
+            SettingDef::bool_opt("affect_vfx", "Sync VFX", "Sync 3D VFX with audio bass", true),
         ],
         "combat_log" => vec![
-            SettingDef::bool_opt("show_card", "İstatistik Kartı", "Canlı PvP maç özeti kartını ekranda gösterir", true),
-            SettingDef::int_opt("auto_reset_sec", "Sıfırlama Süresi", "Savaş bittikten kaç saniye sonra oturum sıfırlansın", 45, 15, 180, 15),
+            SettingDef::bool_opt("show_card", "Card", "Show live PvP stats card", true),
+            SettingDef::int_opt("auto_reset_sec", "Reset Sec", "Idle session reset seconds", 45, 15, 180, 15),
         ],
         "gear_manager" => vec![
-            SettingDef::bool_opt("warn_missing", "Zırh Uyarısı", "Eksik zırh parçası varsa ekranda uyarı gösterir", true),
-            SettingDef::bool_opt("auto_swap_backup", "Yedek Zırh Giy", "Kırılan/eksik zırhı envanterden otomatik takar", true),
+            SettingDef::bool_opt("warn_missing", "Warn Missing", "Warn on missing armor piece", true),
+            SettingDef::bool_opt("auto_swap_backup", "Auto Swap", "Auto-equip backup armor", true),
         ],
-        _ => vec![
-            SettingDef::bool_opt("notify", "Notify", "Toggle notification", true),
-            SettingDef::float_opt("intensity", "Intensity", "Module intensity", 1.0, 0.1, 5.0, 0.2),
+        "freecam" | "fast_break" => vec![
+            SettingDef::float_opt("intensity", "Speed", "Speed multiplier", 1.0, 0.2, 5.0, 0.2),
         ],
+        _ => Vec::new(),
     }
 }
 
@@ -1904,23 +1780,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_200_modules_11_categories() {
+    fn test_pruned_live_modules_11_categories() {
         let st = DytonState::new();
-        assert_eq!(st.modules.len(), 200);
+        assert_eq!(st.modules.len(), 164);
         for cat in ModuleCategory::ALL {
             let count = st.modules.iter().filter(|m| m.category == cat).count();
             let expected = match cat {
-                ModuleCategory::Combat => 21,
+                ModuleCategory::Combat => 20,
                 ModuleCategory::Movement => 19,
-                ModuleCategory::Render => 17,
-                ModuleCategory::Vfx => 35,
-                ModuleCategory::Player => 16,
+                ModuleCategory::Render => 15,
+                ModuleCategory::Vfx => 33,
+                ModuleCategory::Player => 14,
                 ModuleCategory::World => 18,
-                ModuleCategory::Misc => 15,
-                ModuleCategory::Hud => 18,
-                ModuleCategory::Ui => 14,
-                ModuleCategory::Config => 14,
-                ModuleCategory::Diagnostics => 13,
+                ModuleCategory::Misc => 12,
+                ModuleCategory::Hud => 17,
+                ModuleCategory::Ui => 10,
+                ModuleCategory::Config => 3,
+                ModuleCategory::Diagnostics => 3,
             };
             assert_eq!(count, expected, "Category {:?} must have {expected} modules", cat);
         }

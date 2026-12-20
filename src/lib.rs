@@ -13,8 +13,11 @@ pub mod features;
 pub mod font;
 pub mod gui;
 pub mod gui_primitives;
+pub mod hot_reload;
+pub mod icons;
 pub mod math;
 pub mod state;
+pub mod ui_scale;
 
 use crate::state::DytonState;
 #[allow(unused_imports)]
@@ -273,6 +276,11 @@ impl Hooks for DytonMod {
                     }
                 }
 
+                // Poll live external hot-reload trigger / dyton_pro.json edits (~2 Hz)
+                if state.client_tick_count % 10 == 0 && !state.dirty_config {
+                    let _ = hot_reload::poll_live_reload(state, now);
+                }
+
                 // Sync background Linux audio capture thread & Discord IPC Rich Presence (1 Hz)
                 if state.client_tick_count % 20 == 0 {
                     features::audio_reactive::sync_enabled(state.is_enabled("audio_reactive"));
@@ -371,6 +379,7 @@ impl Hooks for DytonMod {
             with_state_try_read("client_tick_autosave", (), |state| {
                 let _ = config::save_to_disk(state);
             });
+            hot_reload::notify_self_saved();
         }
     }
 
