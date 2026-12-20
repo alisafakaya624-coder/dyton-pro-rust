@@ -936,46 +936,27 @@ pub fn draw_prism_liquid_panel(
         6.0
     };
 
-    // 1. Soft liquid elevation shadow
-    draw_rounded_shadow(draw, x, y, w, h, r, 6.0, 2.5, 72, a_mul);
+    // 1. Tight subtle elevation shadow (clean depth without muddy haze)
+    draw_rounded_shadow(draw, x, y, w, h, r, 3.0, 1.5, 48, a_mul);
 
-    // 2. Translucent liquid-obsidian glass interior (allows live Vulkan sky/world depth!)
-    let glass_top = scale_alpha(with_alpha(lighten(darken(bg, 0.10), 0.05), 0xC6), a_mul);
-    let glass_bot = scale_alpha(with_alpha(darken(bg, 0.28), 0xD4), a_mul);
+    // 2. High-contrast matte Smoked-Obsidian glass surface (crisp text readability over bright skies)
+    let _ = (secondary_accent, time_sec);
+    let glass_top = scale_alpha(with_alpha(darken(bg, 0.36), 0xE2), a_mul);
+    let glass_bot = scale_alpha(with_alpha(darken(bg, 0.52), 0xEC), a_mul);
     draw_rounded_rect_gradient(draw, x, y, w, h, r, glass_top, glass_bot);
 
-    // 3. Internal liquid meniscus + gliding diagonal prism caustic wave + bottom bounce
-    if eff > 0.02 {
-        draw_prism_liquid_sheen(
-            draw,
-            x,
-            y,
-            w,
-            h,
-            r,
-            accent,
-            secondary_accent,
-            time_sec,
-            eff,
-            a_mul,
+    // 3. Subtle 1px top inner specular highlight + whisper-thin accent edge
+    if eff > 0.02 && w > r * 2.0 + 4.0 {
+        let hi_a = (20.0 + 16.0 * eff).min(46.0) as u8;
+        draw.fill(
+            [x + r, y + 0.5, (w - r * 2.0).max(0.0), 1.0],
+            scale_alpha(with_alpha(0x00FF_FFFF, hi_a), a_mul),
         );
     }
 
-    // 4. Chromatic prism refraction border
-    draw_prism_chromatic_border(
-        draw,
-        x,
-        y,
-        w,
-        h,
-        r,
-        1.0,
-        accent,
-        secondary_accent,
-        time_sec,
-        eff.max(0.25),
-        a_mul,
-    );
+    // 4. Razor-sharp 1px architectural hairline border (subtle accent whisper, zero rainbow noise)
+    let border_col = lerp_color(0x20FF_FFFF, with_alpha(accent, 0x4C), (eff * 0.35).clamp(0.0, 0.55));
+    draw_rounded_border(draw, x, y, w, h, r, 1.0, scale_alpha(border_col, a_mul));
 }
 
 /// Upgraded ClickGUI shell combining the Rise 6 / Nursultan frosted obsidian architecture with
@@ -1020,37 +1001,19 @@ pub fn draw_prism_window_shell(
 
     let a_mul = safe_clamp(alpha_mul, 0.0, 1.0);
     let radius = 8.0_f32.min(w * 0.5).min(h * 0.5);
+    let _ = (secondary_accent, time_sec);
 
-    // Subtle top architectural glass sheen
-    draw_prism_liquid_sheen(
-        draw,
-        x,
-        y,
-        w,
-        h,
-        radius,
-        accent,
-        secondary_accent,
-        time_sec,
-        eff * 0.65,
-        a_mul,
-    );
-
-    // Chromatic prism refraction rim around the rounded shell
-    draw_prism_chromatic_border(
-        draw,
-        x,
-        y,
-        w,
-        h,
-        radius,
-        1.1,
-        accent,
-        secondary_accent,
-        time_sec,
-        eff,
-        a_mul,
-    );
+    // Refined Linear/Corz smoked-obsidian rim (crisp 1px hairline + thin top accent light rail)
+    let border_col = lerp_color(0x22FF_FFFF, with_alpha(accent, 0x44), (eff * 0.35).clamp(0.0, 0.5));
+    draw_rounded_border(draw, x, y, w, h, radius, 1.0, scale_alpha(border_col, a_mul));
+    if w > radius * 2.0 + 16.0 {
+        let rail_w = (w * 0.32).min(w - radius * 2.0);
+        let rail_x = x + (w - rail_w) * 0.5;
+        draw.fill(
+            [rail_x, y, rail_w, 1.2],
+            scale_alpha(with_alpha(accent, (130.0 * eff.min(1.2)) as u8), a_mul),
+        );
+    }
 }
 
 /// Draws a subtle cinematic dark frosted vignette and gently breathing corner ambient glow
@@ -1866,7 +1829,7 @@ mod tests {
         );
         assert_eq!(draw.clip_depth, 0, "unbalanced clip in prism liquid glass");
         assert!(!draw.clip_underflow);
-        assert!(draw.quads > 10 && draw.fills > 10 && draw.gradients > 5);
+        assert!(draw.quads > 10 && draw.fills > 5 && draw.gradients >= 2);
 
         // NaN / degenerate safety
         for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -20.0, 0.0] {

@@ -9,8 +9,8 @@ use crate::config::{self, PRESET_NAMES};
 use crate::font::{self, StyledDrawExt};
 use crate::gui_primitives::{
     draw_backdrop_atmosphere, draw_circle, draw_circle_outline,
-    draw_modern_category_icon, draw_modern_slider, draw_modern_toggle, draw_prism_chromatic_border,
-    draw_prism_liquid_sheen, draw_prism_window_shell, draw_rounded_border,
+    draw_modern_category_icon, draw_modern_slider, draw_modern_toggle,
+    draw_prism_window_shell, draw_rounded_border,
     draw_rounded_rect, draw_rounded_rect_gradient, draw_rounded_shadow,
 };
 use crate::state::{
@@ -48,9 +48,10 @@ pub const COLOR_SWATCHES: [u32; 8] = [
     0xFFFF_FFFF,
 ];
 
-/// Display pills for the 7 presets in the ClickGUI header.
-const PRESET_PILLS: [(&str, &str); 7] = [
+/// Display pills for the 8 presets in the ClickGUI header.
+const PRESET_PILLS: [(&str, &str); 8] = [
     ("default", "Default"),
+    ("legit", "Legit"),
     ("pvp", "PvP"),
     ("vfx", "VFX"),
     ("anarchy", "Anarchy"),
@@ -132,7 +133,7 @@ pub struct GuiLayout {
     pub search_clear_rect: Rect,
     pub theme_rect: Rect,
     pub close_rect: Rect,
-    pub preset_rects: [Rect; 7],
+    pub preset_rects: [Rect; 8],
     pub body: Rect,
     pub rail: Rect,
     pub cat_rects: [Rect; 11],
@@ -149,6 +150,7 @@ pub struct GuiLayout {
     pub inspector_keybind_rect: Rect,
     pub inspector_settings_viewport: Rect,
     pub footer: Rect,
+    pub hud_rect: Rect,
     pub schem_rect: Rect,
     pub bg_rect: Rect,
     pub waypoint_rect: Rect,
@@ -157,6 +159,17 @@ pub struct GuiLayout {
 
 /// Computes a responsive, overlap-free layout for any screen resolution (`427x240` up to 4K scaled).
 pub fn compute_layout(screen_w: f32, screen_h: f32, open_t: f32, inspector_t: f32) -> GuiLayout {
+    compute_layout_compact(screen_w, screen_h, open_t, inspector_t, false)
+}
+
+/// Computes the ClickGUI layout with optional `compact_gui` high-density 3-column card mode.
+pub fn compute_layout_compact(
+    screen_w: f32,
+    screen_h: f32,
+    open_t: f32,
+    inspector_t: f32,
+    compact: bool,
+) -> GuiLayout {
     let sw = if screen_w.is_finite() && screen_w >= 320.0 {
         screen_w
     } else {
@@ -170,8 +183,8 @@ pub fn compute_layout(screen_w: f32, screen_h: f32, open_t: f32, inspector_t: f3
     let open_t = open_t.clamp(0.0, 1.0);
     let insp_t = inspector_t.clamp(0.0, 1.0);
 
-    let win_w = safe_clamp(sw * 0.84, 380.0, 748.0).min((sw - 12.0).max(300.0));
-    let win_h = safe_clamp(sh * 0.88, 240.0, 448.0).min((sh - 12.0).max(188.0));
+    let win_w = safe_clamp(sw * 0.84, 380.0, 764.0).min((sw - 12.0).max(300.0));
+    let win_h = safe_clamp(sh * 0.88, 240.0, 456.0).min((sh - 12.0).max(188.0));
     let slide_offset = (1.0 - ease_out_cubic(open_t)) * 12.0;
     let win_x = ((sw - win_w) * 0.5).floor().max(0.0);
     let win_y = safe_clamp(((sh - win_h) * 0.5 + slide_offset).floor(), 4.0, (sh - win_h).max(4.0));
@@ -200,11 +213,11 @@ pub fn compute_layout(screen_w: f32, screen_h: f32, open_t: f32, inspector_t: f3
     let brand_rect = Rect::new(header.x + 8.0, r1_y, brand_w, r1_h);
 
     let active_w = if win.w >= 520.0 {
-        62.0
+        64.0
     } else if win.w >= 380.0 {
-        48.0
+        50.0
     } else {
-        36.0
+        38.0
     };
     let active_pill_rect = Rect::new(brand_rect.right() + 6.0, r1_y + 1.0, active_w, r1_h - 2.0);
 
@@ -219,15 +232,15 @@ pub fn compute_layout(screen_w: f32, screen_h: f32, open_t: f32, inspector_t: f3
         search_rect.h - 2.0,
     );
 
-    // Row 2 preset pills
+    // Row 2 preset pills (8 presets including Legit)
     let r2_y = header.y + 30.0;
     let r2_h = 18.0;
-    let preset_label_w = 48.0;
+    let preset_label_w = 46.0;
     let preset_start_x = header.x + 10.0 + preset_label_w;
     let preset_avail_w = (header.right() - 10.0 - preset_start_x).max(120.0);
-    let preset_gap = 4.0;
-    let preset_w = ((preset_avail_w - preset_gap * 6.0) / 7.0).clamp(28.0, 74.0);
-    let mut preset_rects = [Rect::default(); 7];
+    let preset_gap = 3.0;
+    let preset_w = ((preset_avail_w - preset_gap * 7.0) / 8.0).clamp(24.0, 74.0);
+    let mut preset_rects = [Rect::default(); 8];
     for (i, slot) in preset_rects.iter_mut().enumerate() {
         *slot = Rect::new(
             preset_start_x + i as f32 * (preset_w + preset_gap),
@@ -237,18 +250,20 @@ pub fn compute_layout(screen_w: f32, screen_h: f32, open_t: f32, inspector_t: f3
         );
     }
 
-    // Footer
+    // Footer (with 1-click [HUD] editor button!)
     let footer_h = 26.0;
     let footer = Rect::new(win.x, win.bottom() - footer_h, win.w, footer_h);
-    let compact_ft = win.w < 460.0;
-    let save_w = if compact_ft { 52.0 } else { 64.0 };
-    let wp_w = if compact_ft { 68.0 } else { 86.0 };
-    let bg_w = if compact_ft { 62.0 } else { 76.0 };
-    let schem_w = if compact_ft { 58.0 } else { 72.0 };
+    let compact_ft = win.w < 500.0;
+    let save_w = if compact_ft { 48.0 } else { 62.0 };
+    let wp_w = if compact_ft { 62.0 } else { 82.0 };
+    let bg_w = if compact_ft { 56.0 } else { 72.0 };
+    let schem_w = if compact_ft { 52.0 } else { 66.0 };
+    let hud_w = if compact_ft { 38.0 } else { 52.0 };
     let save_rect = Rect::new(footer.right() - save_w - 8.0, footer.y + 4.0, save_w, 18.0);
-    let waypoint_rect = Rect::new(save_rect.x - wp_w - 5.0, footer.y + 4.0, wp_w, 18.0);
-    let bg_rect = Rect::new(waypoint_rect.x - bg_w - 5.0, footer.y + 4.0, bg_w, 18.0);
-    let schem_rect = Rect::new(bg_rect.x - schem_w - 5.0, footer.y + 4.0, schem_w, 18.0);
+    let waypoint_rect = Rect::new(save_rect.x - wp_w - 4.0, footer.y + 4.0, wp_w, 18.0);
+    let bg_rect = Rect::new(waypoint_rect.x - bg_w - 4.0, footer.y + 4.0, bg_w, 18.0);
+    let schem_rect = Rect::new(bg_rect.x - schem_w - 4.0, footer.y + 4.0, schem_w, 18.0);
+    let hud_rect = Rect::new(schem_rect.x - hud_w - 4.0, footer.y + 4.0, hud_w, 18.0);
 
     // Body between header and footer
     let body = Rect::new(
@@ -298,14 +313,18 @@ pub fn compute_layout(screen_w: f32, screen_h: f32, open_t: f32, inspector_t: f3
         grid_viewport.h,
     );
 
-    let card_gap = 7.0;
-    let grid_cols = if grid_viewport.w >= 268.0 { 2 } else { 1 };
-    let card_w = if grid_cols == 2 {
-        ((grid_viewport.w - card_gap) * 0.5).floor().max(90.0)
+    let card_gap = if compact { 5.0 } else { 7.0 };
+    let grid_cols = if compact && grid_viewport.w >= 390.0 {
+        3
+    } else if grid_viewport.w >= 268.0 {
+        2
     } else {
-        grid_viewport.w
+        1
     };
-    let card_h = 54.0;
+    let card_w = ((grid_viewport.w - card_gap * (grid_cols as f32 - 1.0)) / grid_cols as f32)
+        .floor()
+        .max(90.0);
+    let card_h = if compact { 44.0 } else { 54.0 };
 
     // Settings Inspector Drawer layout
     let inspector_area = Rect::new(grid_area.right(), body.y, inspector_w, body.h);
@@ -362,6 +381,7 @@ pub fn compute_layout(screen_w: f32, screen_h: f32, open_t: f32, inspector_t: f3
         inspector_keybind_rect,
         inspector_settings_viewport,
         footer,
+        hud_rect,
         schem_rect,
         bg_rect,
         waypoint_rect,
@@ -1257,7 +1277,7 @@ pub fn handle_mouse_button_pre(
             )
         })
         .unwrap_or((0.0, state.gui.scroll_offset, 0.0));
-    let layout = compute_layout(sw, sh, 1.0, insp_t);
+    let layout = compute_layout_compact(sw, sh, 1.0, insp_t, state.is_enabled("compact_gui"));
 
     // Interactive Drag-and-Drop HUD Editor: drag or reset HUD cards sitting outside ClickGUI window
     if !layout.win.contains(mx, my) && state.is_enabled("hud_editor") {
@@ -1378,6 +1398,21 @@ pub fn handle_mouse_button_pre(
                 return Flow::Cancel;
             }
         }
+    }
+
+    // Footer [HUD] quick drag-and-drop HUD Editor toggle button (RMB resets all HUD positions!)
+    if (event.button == 0 || event.button == 1) && layout.hud_rect.contains(mx, my) {
+        if event.button == 0 {
+            if state.toggle_module("hud_editor", now_ms).is_some() {
+                persist_now(state);
+            }
+        } else {
+            state.hud_offsets.clear();
+            state.push_notification("Tüm HUD konumları sıfırlandı", now_ms);
+            persist_now(state);
+        }
+        event.cancelled = true;
+        return Flow::Cancel;
     }
 
     // Footer [Şematik] quick schematic browser & building bot studio button
@@ -1790,7 +1825,7 @@ fn apply_scroll_input(mx: f32, my: f32, scroll_y: f64, state: &mut DytonState) {
         .lock()
         .map(|rt| rt.inspector_open_t)
         .unwrap_or(0.0);
-    let layout = compute_layout(sw, sh, 1.0, insp_t);
+    let layout = compute_layout_compact(sw, sh, 1.0, insp_t, state.is_enabled("compact_gui"));
     let step = -(scroll_y as f32) * 28.0;
 
     if state.gui.expanded_module.is_some()
@@ -2181,7 +2216,7 @@ pub fn render_click_gui_frame(
     // Update continuous drags, smooth scrolling, and drawer animation
     let (insp_t, grid_scroll, insp_scroll) = update_runtime_and_drags(mx, my, now_ms, animated, state);
 
-    let layout = compute_layout(sw, sh, open_t, insp_t);
+    let layout = compute_layout_compact(sw, sh, open_t, insp_t, state.is_enabled("compact_gui"));
     let visible = visible_module_indices(state);
 
     // Clamp scroll bounds & smoothly glide active sidebar pill
@@ -2332,37 +2367,22 @@ pub fn render_click_gui_frame(
                 scale_alpha(0x7808_0B16, alpha_mul),
             );
         }
-        // Layer Prism Liquid Glass specular sheen & iridescent chromatic rounded border OVER the video!
-        let radius = 12.0_f32.min(layout.win.w * 0.5).min(layout.win.h * 0.5);
-        if prism_intensity > 0.02 {
-            draw_prism_liquid_sheen(
-                draw,
-                layout.win.x,
-                layout.win.y,
-                layout.win.w,
-                layout.win.h,
-                radius,
-                theme.accent,
-                accent2,
-                prism_time,
-                prism_intensity * 0.85,
-                alpha_mul,
-            );
-            draw_prism_chromatic_border(
-                draw,
-                layout.win.x,
-                layout.win.y,
-                layout.win.w,
-                layout.win.h,
-                radius,
-                1.2,
-                theme.accent,
-                accent2,
-                prism_time,
-                prism_intensity,
-                alpha_mul,
-            );
-        }
+        // Layer crisp Smoked-Obsidian specular hairline & border OVER the video (zero rainbow rim!)
+        let radius = 8.0_f32.min(layout.win.w * 0.5).min(layout.win.h * 0.5);
+        draw_rounded_border(
+            draw,
+            layout.win.x,
+            layout.win.y,
+            layout.win.w,
+            layout.win.h,
+            radius,
+            1.0,
+            scale_alpha(0x28FF_FFFF, alpha_mul),
+        );
+        draw.fill(
+            [layout.win.x + radius, layout.win.y + 1.0, (layout.win.w - radius * 2.0).max(0.0), 1.0],
+            scale_alpha(0x18FF_FFFF, alpha_mul),
+        );
     }
 
     // 3. Modern Glass Header Bar (Diamond Emblem + Capsule Search + Dual-Tone Theme Pill + Presets)
@@ -2477,7 +2497,7 @@ fn draw_hud_editor_overlay(
     my: f32,
     theme: ThemePalette,
     accent2: u32,
-    prism_time: f32,
+    _prism_time: f32,
     alpha_mul: f32,
     state: &DytonState,
 ) {
@@ -2516,7 +2536,7 @@ fn draw_hud_editor_overlay(
                 5.0,
                 scale_alpha(with_alpha(theme.accent, if is_dragged { 0x38 } else { 0x20 }), alpha_mul),
             );
-            draw_prism_chromatic_border(
+            draw_rounded_border(
                 draw,
                 rect.x,
                 rect.y,
@@ -2524,11 +2544,7 @@ fn draw_hud_editor_overlay(
                 rect.h,
                 5.0,
                 1.2,
-                theme.accent,
-                accent2,
-                prism_time,
-                1.0,
-                alpha_mul,
+                scale_alpha(border_col, alpha_mul),
             );
         } else {
             draw_rounded_border(
@@ -2681,7 +2697,7 @@ fn update_runtime_and_drags(
 
     // Update category & card hover animations cleanly using current layout
     let [sw, sh] = state.gui.last_screen_size;
-    let layout = compute_layout(sw, sh, 1.0, insp_t);
+    let layout = compute_layout_compact(sw, sh, 1.0, insp_t, state.is_enabled("compact_gui"));
     let visible = visible_module_indices(state);
     if let Ok(mut rt) = ui_runtime().lock() {
         for (i, rect) in layout.cat_rects.iter().enumerate() {
@@ -3017,10 +3033,11 @@ pub fn render_command_palette_frame(
     draw.fill([0.0, 0.0, sw, sh], scale_alpha(0x6404_0710, alpha_mul));
 
     // Smoked obsidian glass card shell (clean Linear/Raycast style, zero neon rainbow)
+    let _ = (accent2, time_sec);
     let mut pal = palette_window_rect(sw, sh);
     pal.y += (1.0 - alpha_mul) * 10.0;
-    let radius = 8.0;
-    draw_rounded_shadow(draw, pal.x, pal.y, pal.w, pal.h, radius, 12.0, 4.0, 0x52, alpha_mul);
+    let radius = 7.0;
+    draw_rounded_shadow(draw, pal.x, pal.y, pal.w, pal.h, radius, 10.0, 3.0, 0x48, alpha_mul);
     draw_rounded_rect_gradient(
         draw,
         pal.x,
@@ -3028,23 +3045,10 @@ pub fn render_command_palette_frame(
         pal.w,
         pal.h,
         radius,
-        scale_alpha(0xF00E_1118, alpha_mul),
-        scale_alpha(0xF40A_0C11, alpha_mul),
+        scale_alpha(0xF20C_0F16, alpha_mul),
+        scale_alpha(0xF609_0B10, alpha_mul),
     );
-    draw_prism_liquid_sheen(
-        draw,
-        pal.x,
-        pal.y,
-        pal.w,
-        pal.h,
-        radius,
-        theme.accent,
-        accent2,
-        time_sec,
-        0.55,
-        alpha_mul,
-    );
-    draw_prism_chromatic_border(
+    draw_rounded_border(
         draw,
         pal.x,
         pal.y,
@@ -3052,11 +3056,11 @@ pub fn render_command_palette_frame(
         pal.h,
         radius,
         1.0,
-        theme.accent,
-        accent2,
-        time_sec,
-        0.65,
-        alpha_mul,
+        scale_alpha(0x26FF_FFFF, alpha_mul),
+    );
+    draw.fill(
+        [pal.x + radius, pal.y + 1.0, (pal.w - radius * 2.0).max(0.0), 1.0],
+        scale_alpha(0x1AFF_FFFF, alpha_mul),
     );
 
     // Top search input bar (crisp 5px architectural input)
@@ -3335,11 +3339,11 @@ fn draw_header(
         false,
     );
     if br.w >= 120.0 {
-        let ver_x = br.x + 15.0 + draw.styled_text_width(title);
+        let ver_x = br.x + 14.0 + draw.styled_text_width(title);
         draw.styled_text_scaled(
-            "2.1",
+            "5.2",
             [ver_x, br.y + 7.2],
-            scale_alpha(0xFF6B_768A, alpha_mul),
+            scale_alpha(with_alpha(theme.accent, 0xCC), alpha_mul),
             0.84,
             false,
         );
@@ -3903,13 +3907,17 @@ fn draw_module_grid(
                 1.0,
                 scale_alpha(g_border, alpha_mul),
             );
-            let gear_label = format!("... {}", m.settings.len());
-            let gw = draw.styled_text_width_scaled(&gear_label, 0.86);
+            let gear_label = if m.settings.is_empty() {
+                "Ayar".to_string()
+            } else {
+                format!("Ayar {}", m.settings.len())
+            };
+            let gw = draw.styled_text_width_scaled(&gear_label, 0.82);
             draw.styled_text_scaled(
                 &gear_label,
                 [gear_rect.x + (gear_rect.w - gw) * 0.5, gear_rect.y + 3.0],
                 scale_alpha(g_txt, alpha_mul),
-                0.86,
+                0.82,
                 false,
             );
 
@@ -3934,16 +3942,16 @@ fn draw_module_grid(
         let thumb_h = safe_clamp((vp.h / content_h) * sb.h, min_thumb, sb.h);
         let thumb_y = sb.y + safe_clamp(scroll / max_scroll, 0.0, 1.0) * (sb.h - thumb_h).max(0.0);
         let sb_hov = sb.contains(mx, my);
-        draw_rounded_rect_gradient(
+        draw_rounded_rect(
             draw,
             sb.x,
             thumb_y,
             sb.w,
             thumb_h,
             sb.w * 0.5,
-            scale_alpha(with_alpha(theme.accent, if sb_hov { 0xF5 } else { 0xB8 }), alpha_mul),
-            scale_alpha(with_alpha(accent2, if sb_hov { 0xF5 } else { 0x98 }), alpha_mul),
+            scale_alpha(with_alpha(theme.accent, if sb_hov { 0xEE } else { 0x99 }), alpha_mul),
         );
+        let _ = accent2;
     }
 }
 
@@ -3965,37 +3973,23 @@ fn draw_inspector_drawer(
     state: &DytonState,
     hover_hint: &mut Option<String>,
 ) {
+    let _ = (accent2, prism_time, prism_intensity);
     let Some(m) = state.get_module(mod_id) else {
         return;
     };
     let area = layout.inspector_area;
     let clipped_drawer = safe_push_clip(draw, area);
 
-    // Sleek frosted glass drawer backdrop + Prism Liquid Glass sheen + subtle ambient top-right glow orb
+    // Clean matte Smoked-Obsidian drawer backdrop (zero rainbow sheen haze)
     draw.fill_gradient(
         area.as_array(),
-        scale_alpha(0xE80B_0F1A, alpha_mul),
-        scale_alpha(0xF206_0911, alpha_mul),
+        scale_alpha(0xEC0B_0E15, alpha_mul),
+        scale_alpha(0xF408_0A10, alpha_mul),
     );
-    if prism_intensity > 0.02 {
-        draw_prism_liquid_sheen(
-            draw,
-            area.x + 1.0,
-            area.y,
-            (area.w - 1.0).max(0.0),
-            (area.h * 0.30).min(110.0),
-            6.0,
-            theme.accent,
-            accent2,
-            prism_time + 0.35,
-            prism_intensity * 0.65,
-            alpha_mul,
-        );
-    }
     // Clean 1px architectural divider between module grid and inspector drawer
     draw.fill(
         [area.x, area.y + 1.0, 1.0, (area.h - 2.0).max(0.0)],
-        scale_alpha(0x14FF_FFFF, alpha_mul),
+        scale_alpha(0x16FF_FFFF, alpha_mul),
     );
     draw.fill(
         [area.x, area.y + 10.0, 2.0, 26.0_f32.min((area.h - 20.0).max(0.0))],
@@ -4008,18 +4002,18 @@ fn draw_inspector_drawer(
     draw.styled_text(
         &title,
         [area.x + 11.0, area.y + 9.0],
-        scale_alpha(0xFFFF_FFFF, alpha_mul),
-        true,
+        scale_alpha(0xFFF8_FAFC, alpha_mul),
+        false,
     );
     draw.styled_text_scaled(
         m.category.display_name(),
         [area.x + 11.0, area.y + 20.5],
-        scale_alpha(with_alpha(lighten(theme.accent, 0.22), 0xE5), alpha_mul),
-        0.88,
+        scale_alpha(with_alpha(theme.accent, 0xDD), alpha_mul),
+        0.86,
         false,
     );
 
-    // Quick modern capsule toggle switch in drawer header
+    // Quick modern toggle switch in drawer header (unified single-tone accent)
     let (tog_t, active_drag) = ui_runtime()
         .lock()
         .ok()
@@ -4042,27 +4036,27 @@ fn draw_inspector_drawer(
         tr.h,
         tog_t,
         theme.accent,
-        accent2,
+        theme.accent,
         alpha_mul,
     );
 
-    // Rounded capsule Close drawer [x] button
+    // Clean 4.5px Close drawer [x] button matching header
     let cr = layout.inspector_close_rect;
     let cr_hov = cr.contains(mx, my);
     draw_glass_pill(
         draw,
         cr,
-        cr.h * 0.5,
-        scale_alpha(if cr_hov { 0xE2E1_1D48 } else { 0x6814_1B2B }, alpha_mul),
-        scale_alpha(if cr_hov { 0xEA9F_1239 } else { 0x7A0C_111D }, alpha_mul),
-        scale_alpha(if cr_hov { 0xFFFF_7A93 } else { 0x26FF_FFFF }, alpha_mul),
+        4.5,
+        scale_alpha(if cr_hov { 0xD8C9_2A3E } else { 0x8811_151E }, alpha_mul),
+        scale_alpha(if cr_hov { 0xE0A6_1D30 } else { 0x960D_1018 }, alpha_mul),
+        scale_alpha(if cr_hov { 0xFFFF_6B7F } else { 0x18FF_FFFF }, alpha_mul),
     );
-    let xw = draw.styled_text_width_scaled("×", 0.96);
+    let xw = draw.styled_text_width_scaled("x", 0.94);
     draw.styled_text_scaled(
-        "×",
+        "x",
         [cr.x + (cr.w - xw) * 0.5, cr.y + 3.8],
-        scale_alpha(0xFFFF_FFFF, alpha_mul),
-        0.96,
+        scale_alpha(if cr_hov { 0xFFFF_FFFF } else { 0xFF94_A3B8 }, alpha_mul),
+        0.94,
         false,
     );
 
@@ -4072,13 +4066,13 @@ fn draw_inspector_drawer(
         draw.styled_text_scaled(
             line,
             [area.x + 11.0, area.y + 33.5 + li as f32 * 10.0],
-            scale_alpha(0xFF8B_9CB6, alpha_mul),
-            0.90,
+            scale_alpha(0xFF7B_879C, alpha_mul),
+            0.88,
             false,
         );
     }
 
-    // Rounded Glass Keybind Recorder Card
+    // Sharp 5px Architectural Keybind Recorder Card
     let kb_rect = layout.inspector_keybind_rect;
     let is_binding = state.gui.binding_module == Some(mod_id);
     let kb_hov = kb_rect.contains(mx, my);
@@ -4088,16 +4082,16 @@ fn draw_inspector_drawer(
         0.0
     };
     let kb_border = if is_binding {
-        with_alpha(lighten(theme.accent, 0.25), (pulse * 255.0) as u8)
+        with_alpha(theme.accent, (pulse * 255.0) as u8)
     } else if kb_hov {
-        with_alpha(theme.accent, 0x99)
+        0x2EFF_FFFF
     } else {
-        0x22FF_FFFF
+        0x16FF_FFFF
     };
     draw_glass_pill(
         draw,
         kb_rect,
-        8.0,
+        5.0,
         scale_alpha(
             if is_binding {
                 with_alpha(theme.accent, 0x30)
@@ -4185,17 +4179,13 @@ fn draw_inspector_drawer(
             draw_glass_pill(
                 draw,
                 row,
-                8.0,
-                scale_alpha(if row_hov { 0xBE17_1F33 } else { 0x9C11_1726 }, alpha_mul),
-                scale_alpha(if row_hov { 0xCE10_1625 } else { 0xB40B_0F1B }, alpha_mul),
+                5.0,
+                scale_alpha(if row_hov { 0xCC16_1B26 } else { 0xB811_151E }, alpha_mul),
+                scale_alpha(if row_hov { 0xD412_1620 } else { 0xC40D_1018 }, alpha_mul),
                 scale_alpha(
-                    if row_hov { with_alpha(theme.accent, 0x6C) } else { 0x1BFF_FFFF },
+                    if row_hov { 0x2AFF_FFFF } else { 0x14FF_FFFF },
                     alpha_mul,
                 ),
-            );
-            draw.fill(
-                [row.x + 8.0, row.y + 1.0, (row.w - 16.0).max(0.0), 1.0],
-                scale_alpha(0x14FF_FFFF, alpha_mul),
             );
 
             if row_hov && !setting.description.is_empty() {
@@ -4208,8 +4198,8 @@ fn draw_inspector_drawer(
                     draw.styled_text_scaled(
                         &lbl,
                         [row.x + 8.5, row.y + 10.0],
-                        scale_alpha(if *val { 0xFFFF_FFFF } else { 0xFFCB_D5E1 }, alpha_mul),
-                        0.95,
+                        scale_alpha(if *val { 0xFFF8_FAFC } else { 0xFFC4_CFDF }, alpha_mul),
+                        0.94,
                         false,
                     );
                     let sw = Rect::new(row.right() - 36.0, row.y + 7.2, 28.0, 13.6);
@@ -4221,7 +4211,7 @@ fn draw_inspector_drawer(
                         sw.h,
                         if *val { 1.0 } else { 0.0 },
                         theme.accent,
-                        accent2,
+                        theme.accent,
                         alpha_mul,
                     );
                 }
@@ -4294,7 +4284,7 @@ fn draw_inspector_drawer(
                         track_hov,
                         is_dragging,
                         theme.accent,
-                        accent2,
+                        lighten(theme.accent, 0.14),
                         alpha_mul,
                     );
                 }
@@ -4328,19 +4318,19 @@ fn draw_inspector_drawer(
                             let (st, sb, sbd, stxt) = if selected {
                                 (
                                     with_alpha(theme.accent, 0xE2),
-                                    with_alpha(lerp_color(darken(theme.accent, 0.22), accent2, 0.42), 0xEE),
-                                    with_alpha(lighten(theme.accent, 0.35), 0xFF),
+                                    with_alpha(darken(theme.accent, 0.15), 0xEE),
+                                    with_alpha(lighten(theme.accent, 0.25), 0xFF),
                                     0xFF07_0A12,
                                 )
                             } else if s_hov {
-                                (0x9220_2B42, 0x9C14_1C2E, with_alpha(theme.accent, 0x88), 0xFFFF_FFFF)
+                                (0x9220_2B42, 0x9C14_1C2E, 0x2EFF_FFFF, 0xFFFF_FFFF)
                             } else {
-                                (0x7210_1624, 0x820A_0E18, 0x1EFF_FFFF, 0xFF94_A3B8)
+                                (0x7210_1624, 0x820A_0E18, 0x18FF_FFFF, 0xFF94_A3B8)
                             };
                             draw_glass_pill(
                                 draw,
                                 sr,
-                                7.0,
+                                4.5,
                                 scale_alpha(st, alpha_mul),
                                 scale_alpha(sb, alpha_mul),
                                 scale_alpha(sbd, alpha_mul),
@@ -4463,15 +4453,14 @@ fn draw_inspector_drawer(
             let thumb_h = safe_clamp((vp.h / content_h) * vp.h, min_thumb, vp.h);
             let thumb_y = vp.y + safe_clamp(insp_scroll / max_insp_scroll, 0.0, 1.0) * (vp.h - thumb_h).max(0.0);
             draw_rounded_rect(draw, bar_x, vp.y, 3.0, vp.h, 1.5, scale_alpha(0x3408_0C16, alpha_mul));
-            draw_rounded_rect_gradient(
+            draw_rounded_rect(
                 draw,
                 bar_x,
                 thumb_y,
                 3.0,
                 thumb_h,
                 1.5,
-                scale_alpha(with_alpha(theme.accent, 0xCC), alpha_mul),
-                scale_alpha(with_alpha(accent2, 0xA8), alpha_mul),
+                scale_alpha(with_alpha(theme.accent, 0xB8), alpha_mul),
             );
         }
     }
@@ -4508,13 +4497,73 @@ fn draw_footer(
         "Sol: Aç/Kapa • Sağ: Ayarlar • Ctrl+K: Hızlı Komut"
     };
     let status = hover_hint.unwrap_or(default_hint);
-    let max_status_w = (layout.schem_rect.x - ft.x - 14.0).max(32.0);
+    let max_status_w = (layout.hud_rect.x - ft.x - 14.0).max(24.0);
     let shown = truncate_text(draw, status, max_status_w);
     draw.styled_text_scaled(
         &shown,
         [ft.x + 12.0, ft.y + 9.0],
         scale_alpha(
             if hover_hint.is_some() { 0xFFD8_E2F0 } else { 0xFF66_7388 },
+            alpha_mul,
+        ),
+        0.90,
+        false,
+    );
+
+    // [HUD] crisp 4.5px 1-click HUD Editor toggle button (RMB resets HUD layout)
+    let hdr = layout.hud_rect;
+    let hd_hov = hdr.contains(mx, my);
+    let hd_on = state.is_enabled("hud_editor");
+    draw_rounded_rect(
+        draw,
+        hdr.x,
+        hdr.y,
+        hdr.w,
+        hdr.h,
+        4.5,
+        scale_alpha(
+            if hd_on {
+                with_alpha(theme.accent, 0x2C)
+            } else if hd_hov {
+                0xB818_1E2B
+            } else {
+                0x8811_151E
+            },
+            alpha_mul,
+        ),
+    );
+    draw_rounded_border(
+        draw,
+        hdr.x,
+        hdr.y,
+        hdr.w,
+        hdr.h,
+        4.5,
+        1.0,
+        scale_alpha(
+            if hd_on {
+                with_alpha(theme.accent, 0xBB)
+            } else if hd_hov {
+                0x2CFF_FFFF
+            } else {
+                0x16FF_FFFF
+            },
+            alpha_mul,
+        ),
+    );
+    let hd_lbl = "HUD";
+    let hdw = draw.styled_text_width_scaled(hd_lbl, 0.90);
+    draw.styled_text_scaled(
+        hd_lbl,
+        [hdr.x + (hdr.w - hdw) * 0.5, hdr.y + 5.2],
+        scale_alpha(
+            if hd_on {
+                with_alpha(lighten(theme.accent, 0.25), 0xFF)
+            } else if hd_hov {
+                0xFFFF_FFFF
+            } else {
+                0xFF9E_ABC0
+            },
             alpha_mul,
         ),
         0.90,

@@ -697,7 +697,9 @@ pub fn render_3d(
     }
 }
 
-/// Ultra-fast 2D HUD renderer for all v5.0 HUD widgets (flat `draw.fill()` = near-zero GPU cost!).
+/// Ultra-fast 2D HUD renderer for all v5.0 HUD widgets — unified Smoked-Obsidian style
+/// plugged directly into the 5-Zone non-overlapping layout cursors.
+#[allow(clippy::too_many_arguments)]
 pub fn render_hud(
     host: &dyn ClientHost,
     draw: &mut dyn DrawContext,
@@ -706,38 +708,49 @@ pub fn render_hud(
     sh: f32,
     now_ms: u64,
     theme: &ThemePalette,
+    left_top_y: &mut f32,
+    right_bot_y: &mut f32,
+    top_center_y: &mut f32,
+    compass_already_drawn: bool,
 ) {
     let accent = with_alpha(effective_accent(state, theme.accent, now_ms), 0xFF);
+    let _ = host;
 
-    // 1. SysGraph HUD (live FPS sparkline + RAM %)
+    // 1. SysGraph HUD (live FPS sparkline + RAM % — bottom-right stack)
     if state.is_enabled("sys_graph_hud") {
         let (hist, ram) = rt().lock().map(|g| (g.fps_history.clone(), g.ram_pct)).unwrap_or_default();
-        let w = 124.0_f32;
+        let w = 132.0_f32;
         let h = 42.0_f32;
-        let x = (sw - w - 12.0).max(4.0);
-        let y = (sh - h - 72.0).max(4.0);
-        draw.fill([x, y, w, h], 0xD20A_0E14);
+        let [dx, dy] = state.hud_offsets.get("sys_graph_hud").copied().unwrap_or([0.0, 0.0]);
+        let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+        draw.fill([x, y, w, h], 0xE00A_0D14);
+        draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
         draw.fill([x, y, 2.0, h], accent);
-        let hdr = format!("{} FPS • RAM {}%", state.current_fps, ram);
-        draw.styled_text_scaled(&hdr, [x + 7.0, y + 4.0], 0xFFE2_E8F0, 0.74, false);
+        let hdr = format!("{} FPS  •  RAM {}%", state.current_fps, ram);
+        draw.styled_text_scaled(&hdr, [x + 8.0, y + 4.5], 0xFFF1_F5F9, 0.74, false);
         for (i, &fps) in hist.iter().enumerate() {
-            let norm = (fps as f32 / 120.0).clamp(0.05, 1.0);
-            let bh = norm * 22.0;
-            let bx = x + 6.0 + (i as f32) * 2.3;
+            let norm = (fps as f32 / 120.0).clamp(0.06, 1.0);
+            let bh = norm * 21.0;
+            let bx = x + 7.0 + (i as f32) * 2.45;
             let col = if fps >= 50 { 0xFF34_D399 } else if fps >= 25 { 0xFFF5_9E0B } else { 0xFFFB_7185 };
-            draw.fill([bx, y + h - 4.0 - bh, 1.8, bh], col);
+            draw.fill([bx, y + h - 4.0 - bh, 1.9, bh], col);
         }
+        *right_bot_y -= h + 6.0;
     }
 
-    // 2. Scrolling 360° Compass Tape (`biome_hud`)
-    if state.is_enabled("biome_hud") {
+    // 2. Scrolling 360° Compass Tape (`biome_hud` — only if coords_hud compass didn't already draw)
+    if state.is_enabled("biome_hud") && !compass_already_drawn {
         let yaw = host.camera().map(|c| c.yaw).unwrap_or(0.0).rem_euclid(360.0);
-        let w = 180.0_f32;
-        let h = 16.0_f32;
+        let w = 210.0_f32;
+        let h = 19.0_f32;
         let x = (sw - w) * 0.5;
-        let y = 6.0_f32;
-        draw.fill([x, y, w, h], 0xC80A_0E14);
-        draw.fill([x + w * 0.5 - 0.5, y, 1.5, h], accent);
+        let y = *top_center_y;
+        draw.fill([x, y, w, h], 0xDC0A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
+        draw.fill([x + w * 0.5 - 0.75, y + 1.0, 1.5, h - 2.0], accent);
         let dirs = [(0.0, "S"), (45.0, "SW"), (90.0, "W"), (135.0, "NW"), (180.0, "N"), (225.0, "NE"), (270.0, "E"), (315.0, "SE")];
         for (deg, lbl) in dirs {
             let mut diff = deg - yaw;
@@ -746,35 +759,47 @@ pub fn render_hud(
             if diff.abs() <= 75.0 {
                 let px = x + w * 0.5 + (diff / 75.0) * (w * 0.45);
                 let col = if lbl == "N" { 0xFFFB_7185 } else { 0xFFE2_E8F0 };
-                draw.styled_text_scaled(lbl, [px - 3.5, y + 4.0], col, 0.72, false);
+                draw.styled_text_scaled(lbl, [px - 3.5, y + 5.5], col, 0.76, false);
             }
         }
+        *top_center_y += h + 6.0;
     }
 
-    // 3. Clock & Uptime HUD (`clock_hud`)
+    // 3. Clock & Uptime HUD (`clock_hud` — top-left auto-stack)
     if state.is_enabled("clock_hud") {
         let start = rt().lock().map(|g| g.session_start_ms).unwrap_or(now_ms);
         let up = now_ms.saturating_sub(start) / 1000;
-        let txt = format!("OTURUM {:02}:{:02}", up / 60, up % 60);
-        let w = 82.0_f32;
-        draw.fill([12.0, 34.0, w, 16.0], 0xCE0A_0E14);
-        draw.fill([12.0, 34.0, 2.0, 16.0], accent);
-        draw.styled_text_scaled(&txt, [19.0, 37.5], 0xFFE2_E8F0, 0.74, false);
+        let txt = format!("OTURUM  {:02}:{:02}", up / 60, up % 60);
+        let w = draw.styled_text_width_scaled(&txt, 0.76) + 18.0;
+        let h = 18.0_f32;
+        let [dx, dy] = state.hud_offsets.get("clock_hud").copied().unwrap_or([0.0, 0.0]);
+        let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+        draw.fill([x, y, w, h], 0xDF0A_0D14);
+        draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
+        draw.fill([x, y, 2.0, h], accent);
+        draw.styled_text_scaled(&txt, [x + 8.0, y + 5.0], 0xFFE2_E8F0, 0.76, false);
+        *left_top_y += h + 6.0;
     }
 
-    // 4. CPS HUD (`cps_hud`)
+    // 4. CPS HUD (`cps_hud` — clean pill to the left of hotbar)
     if state.is_enabled("cps_hud") {
         let snap = crate::features::combat_log::snapshot(now_ms, 45);
-        let txt = format!("CPS {} / {}", snap.live_cps, snap.peak_cps);
-        let w = 72.0_f32;
-        let x = (sw * 0.5 - 178.0).max(4.0);
-        let y = sh - 32.0;
-        draw.fill([x, y, w, 18.0], 0xCE0A_0E14);
-        draw.fill([x, y, 2.0, 18.0], accent);
-        draw.styled_text_scaled(&txt, [x + 7.0, y + 5.0], 0xFFE2_E8F0, 0.76, false);
+        let txt = format!("CPS  {} / {}", snap.live_cps, snap.peak_cps);
+        let w = (draw.styled_text_width_scaled(&txt, 0.78) + 18.0).max(74.0);
+        let h = 20.0_f32;
+        let [dx, dy] = state.hud_offsets.get("cps_hud").copied().unwrap_or([0.0, 0.0]);
+        let x = (sw * 0.5 - 98.0 - w + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let y = (sh - 26.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+        draw.fill([x, y, w, h], 0xDF0A_0D14);
+        draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
+        draw.fill([x, y, 2.0, h], accent);
+        draw.styled_text_scaled(&txt, [x + 8.0, y + 6.0], 0xFFE2_E8F0, 0.78, false);
     }
 
-    // 5. Status Pills (`potion_hud`)
+    // 5. Status Pills (`potion_hud` — bottom-right auto-stack)
     if state.is_enabled("potion_hud") {
         let mut tags = Vec::new();
         if state.local_on_fire { tags.push("ATES"); }
@@ -782,13 +807,17 @@ pub fn render_hud(
         if state.local_totem_count > 0 { tags.push("TOTEM"); }
         if state.local_server_snapshot.armor_pieces == 4 { tags.push("ZIRH"); }
         if !tags.is_empty() {
-            let txt = tags.join(" • ");
-            let w = draw.styled_text_width_scaled(&txt, 0.74) + 14.0;
-            let x = (sw - w - 12.0).max(4.0);
-            let y = sh - 120.0;
-            draw.fill([x, y, w, 16.0], 0xCE0A_0E14);
-            draw.fill([x, y, 2.0, 16.0], accent);
-            draw.styled_text_scaled(&txt, [x + 7.0, y + 4.0], 0xFF56_F086, 0.74, false);
+            let txt = tags.join("  •  ");
+            let w = draw.styled_text_width_scaled(&txt, 0.76) + 18.0;
+            let h = 18.0_f32;
+            let x = (sw - w - 10.0).max(4.0);
+            let y = (*right_bot_y - h).clamp(4.0, (sh - h - 4.0).max(4.0));
+            draw.fill([x, y, w, h], 0xDF0A_0D14);
+            draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+            draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
+            draw.fill([x, y, 2.0, h], 0xFF34_D399);
+            draw.styled_text_scaled(&txt, [x + 8.0, y + 5.0], 0xFF56_F086, 0.76, false);
+            *right_bot_y -= h + 6.0;
         }
     }
 
@@ -807,7 +836,7 @@ pub fn render_hud(
         let charge = state.local_server_snapshot.attack_strength_scale.unwrap_or(1.0).clamp(0.0, 1.0);
         if charge < 0.99 {
             let bw = 20.0_f32;
-            draw.fill([cx - bw * 0.5, cy + r + 3.0, bw, 2.0], 0xAA0A_0E14);
+            draw.fill([cx - bw * 0.5, cy + r + 3.0, bw, 2.0], 0xCC0A_0E14);
             draw.fill([cx - bw * 0.5, cy + r + 3.0, bw * charge, 2.0], c);
         }
     }

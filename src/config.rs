@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Supported 7 presets.
-pub const PRESET_NAMES: [&str; 7] = [
+/// Supported 8 presets.
+pub const PRESET_NAMES: [&str; 8] = [
     "default",
+    "legit",
     "pvp",
     "vfx",
     "anarchy",
@@ -58,6 +59,13 @@ pub fn apply_preset(state: &mut DytonState, preset_name: &str, now_ms: u64) -> b
             "jump_circles", "target_esp", "hit_particles", "watermark", "array_list",
             "coords_hud", "fps_hud", "keystrokes_hud", "speed_meter", "target_hud",
             "click_gui", "theme_engine", "notifications", "hit_marker", "auto_save",
+        ],
+        "legit" => &[
+            "aim_assist", "trigger_bot", "w_tap", "auto_block", "keep_sprint",
+            "sprint", "fullbright", "block_highlight", "nametags", "armor_hud",
+            "target_hud", "watermark", "array_list", "coords_hud", "keystrokes_hud",
+            "totem_counter", "cps_hud", "hit_marker", "custom_font",
+            "click_gui", "theme_engine", "notifications", "auto_save",
         ],
         "pvp" => &[
             "kill_aura", "velocity", "criticals", "reach", "auto_totem", "shield_breaker",
@@ -601,12 +609,12 @@ impl I18nCatalog {
         for locale in LOCALES {
             let mut map = HashMap::new();
             let (title, ready, lang_changed, stealth_on, stealth_off) = match locale {
-                "tr_tr" => ("DYTON PRO+ v2.1 Horizon Rust", "Motor hazır", "Dil güncellendi", "Hayalet kip aktif", "Hayalet kip kapalı"),
-                "en_us" => ("DYTON PRO+ v2.1 Horizon Rust", "Engine ready", "Language updated", "Stealth mode active", "Stealth mode disabled"),
-                "ru_ru" => ("DYTON PRO+ v2.1 Horizon Rust", "Движок готов", "Язык обновлен", "Скрытый режим активен", "Скрытый режим выключен"),
-                "de_de" => ("DYTON PRO+ v2.1 Horizon Rust", "Engine bereit", "Sprache aktualisiert", "Tarnmodus aktiv", "Tarnmodus deaktiviert"),
-                "fr_fr" => ("DYTON PRO+ v2.1 Horizon Rust", "Moteur prêt", "Langue mise à jour", "Mode furtif actif", "Mode furtif désactivé"),
-                "uk_ua" => ("DYTON PRO+ v2.1 Horizon Rust", "Рушій готовий", "Мову оновлено", "Невидимий режим активний", "Невидимий режим вимкнено"),
+                "tr_tr" => ("DYTON PRO+ v5.2 Horizon Rust", "Motor hazır", "Dil güncellendi", "Hayalet kip aktif", "Hayalet kip kapalı"),
+                "en_us" => ("DYTON PRO+ v5.2 Horizon Rust", "Engine ready", "Language updated", "Stealth mode active", "Stealth mode disabled"),
+                "ru_ru" => ("DYTON PRO+ v5.2 Horizon Rust", "Движок готов", "Язык обновлен", "Скрытый режим активен", "Скрытый режим выключен"),
+                "de_de" => ("DYTON PRO+ v5.2 Horizon Rust", "Engine bereit", "Sprache aktualisiert", "Tarnmodus aktiv", "Tarnmodus deaktiviert"),
+                "fr_fr" => ("DYTON PRO+ v5.2 Horizon Rust", "Moteur prêt", "Langue mise à jour", "Mode furtif actif", "Mode furtif désactivé"),
+                "uk_ua" => ("DYTON PRO+ v5.2 Horizon Rust", "Рушій готовий", "Мову оновлено", "Невидимий режим активний", "Невидимий режим вимкнено"),
                 _ => ("", "", "", "", ""),
             };
             map.insert("app.title".to_string(), title.to_string());

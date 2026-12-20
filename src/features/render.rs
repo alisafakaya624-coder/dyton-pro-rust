@@ -7,7 +7,7 @@
 
 use crate::font::{self, StyledDrawExt};
 use crate::gui_primitives::{
-    draw_prism_chromatic_border, draw_prism_liquid_panel, draw_rounded_border, draw_rounded_rect,
+    draw_prism_liquid_panel, draw_rounded_border, draw_rounded_rect,
     draw_rounded_rect_gradient, prism_secondary_accent,
 };
 use crate::math::{aabb_corners, facing_direction, ndc_to_screen, Vec3d, BOX_EDGES, BOX_FACES};
@@ -1031,7 +1031,15 @@ pub fn handle_gui_render_post(
         draw_waypoint_labels(host, event.batch, state, sw, sh, cam.as_ref());
     }
 
-    // 1b. Skyrim/Apex Top-Center Prism Liquid Glass Compass HUD (with live Waypoints!)
+    // 5-Zone Auto-Stack Layout Cursors (zero widget overlap across all resolutions)
+    let mut top_center_y = 8.0_f32;
+    let mut left_top_y = 10.0_f32;
+    let mut left_bot_y = (sh - 10.0).max(40.0);
+    let mut right_top_y = 10.0_f32;
+    let mut right_bot_y = (sh - 10.0).max(40.0);
+
+    // 1b. Top-Center Unified Compass Ribbon (with live Waypoints!)
+    let mut compass_drawn = false;
     if state.is_enabled("coords_hud") && state.get_bool("coords_hud", "compass", true) {
         if let Some(ref c) = cam {
             let [ox, oy] = hud_offset(state, "compass");
@@ -1043,29 +1051,28 @@ pub fn handle_gui_render_post(
                 theme,
                 ox,
                 oy,
+                &mut top_center_y,
                 prism_time,
                 prism_intensity,
             );
+            compass_drawn = true;
         }
     }
 
-    // 2. Watermark (top-left Prism Liquid Glass pill)
-    let mut left_cursor_y = 8.0_f32;
-    if state.is_enabled("watermark") {
-        let title = format!(
-            "DYTON PRO+ v2.1  |  [RShift] Menü  |  {} FPS",
-            state.current_fps
-        );
-        let tw = event.batch.styled_text_width(&title) + 20.0;
+    // 2. Watermark (top-left Smoked-Obsidian compact badge)
+    let watermark_on = state.is_enabled("watermark");
+    if watermark_on {
+        let title = format!("DYTON PRO+ v5.2  •  {} FPS", state.current_fps);
+        let tw = event.batch.styled_text_width(&title) + 18.0;
         let [ox, oy] = hud_offset(state, "watermark");
-        let wx = (8.0 + ox).clamp(2.0, (sw - tw - 2.0).max(2.0));
-        let wy = (left_cursor_y + oy).clamp(2.0, (sh - 23.0).max(2.0));
+        let wx = (10.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
+        let wy = (left_top_y + oy).clamp(4.0, (sh - 22.0).max(4.0));
         draw_hud_card(
             event.batch,
             wx,
             wy,
             tw,
-            21.0,
+            20.0,
             theme,
             true,
             prism_time,
@@ -1073,38 +1080,38 @@ pub fn handle_gui_render_post(
         );
         event
             .batch
-            .styled_text(&title, [wx + 9.0, wy + 6.0], theme.accent, true);
-        record_hud_rect("watermark", "Filigran", [wx, wy, tw, 21.0]);
-        left_cursor_y += 26.0;
+            .styled_text(&title, [wx + 9.0, wy + 5.5], 0xFFF8_FAFC, false);
+        record_hud_rect("watermark", "Filigran", [wx, wy, tw, 20.0]);
+        left_top_y += 25.0;
     }
 
-    // 3. FPS, Speed, TPS & Perf Monitor telemetry Prism Liquid Glass strip
-    let show_fps = state.is_enabled("fps_hud");
+    // 3. Telemetry strip (FPS only if watermark is off, plus Speed / TPS / Perf)
+    let show_fps = state.is_enabled("fps_hud") && !watermark_on;
     let show_speed = state.is_enabled("speed_meter");
     let show_tps = state.is_enabled("tps_hud");
     let show_perf = state.is_enabled("perf_monitor");
     if show_fps || show_speed || show_tps || show_perf {
         let mut parts: Vec<String> = Vec::with_capacity(4);
         if show_fps {
-            parts.push(format!("FPS: {}", state.current_fps));
+            parts.push(format!("{} FPS", state.current_fps));
         }
         if show_speed {
-            parts.push(format!("Hız: {:.2} b/s", state.bps_speed));
+            parts.push(format!("{:.2} b/s", state.bps_speed));
         }
         if show_tps {
-            parts.push(format!("TPS: {:.1}", state.server_tps));
+            parts.push(format!("TPS {:.1}", state.server_tps));
         }
         if show_perf {
             parts.push(format!(
-                "Kare: {:.1}ms | MSPT: {:.1}ms",
+                "{:.1}ms • MSPT {:.1}",
                 state.last_frame_delta_ms, state.server_mspt
             ));
         }
-        let line = parts.join("  |  ");
+        let line = parts.join("  •  ");
         let w = event.batch.styled_text_width(&line) + 16.0;
         let [ox, oy] = hud_offset(state, "telemetry");
-        let tx = (8.0 + ox).clamp(2.0, (sw - w - 2.0).max(2.0));
-        let ty = (left_cursor_y + oy).clamp(2.0, (sh - 19.0).max(2.0));
+        let tx = (10.0 + ox).clamp(4.0, (sw - w - 4.0).max(4.0));
+        let ty = (left_top_y + oy).clamp(4.0, (sh - 19.0).max(4.0));
         draw_hud_card(
             event.batch,
             tx,
@@ -1118,9 +1125,13 @@ pub fn handle_gui_render_post(
         );
         event
             .batch
-            .styled_text(&line, [tx + 8.0, ty + 4.5], theme.text, true);
+            .styled_text(&line, [tx + 8.0, ty + 4.5], 0xFFD8_E2F0, false);
         record_hud_rect("telemetry", "FPS/Hız/TPS", [tx, ty, w, 17.0]);
-        left_cursor_y += 22.0;
+        left_top_y += 22.0;
+    }
+
+    if state.is_enabled("ping_hud") {
+        draw_ping_hud(event.batch, state, sw, sh, &theme, &mut left_top_y);
     }
 
     // 3b. Compact Inventory HUD summary if enabled
@@ -1131,14 +1142,14 @@ pub fn handle_gui_render_post(
                 let line = format!("Envanter: {used} eşya");
                 let w = event.batch.styled_text_width(&line) + 16.0;
                 let [ox, oy] = hud_offset(state, "inventory");
-                let ix = (8.0 + ox).clamp(2.0, (sw - w - 2.0).max(2.0));
-                let iy = (left_cursor_y + oy).clamp(2.0, (sh - 18.0).max(2.0));
+                let ix = (10.0 + ox).clamp(4.0, (sw - w - 4.0).max(4.0));
+                let iy = (left_top_y + oy).clamp(4.0, (sh - 18.0).max(4.0));
                 draw_hud_card(
                     event.batch,
                     ix,
                     iy,
                     w,
-                    16.0,
+                    17.0,
                     theme,
                     false,
                     prism_time + 0.34,
@@ -1146,18 +1157,18 @@ pub fn handle_gui_render_post(
                 );
                 event
                     .batch
-                    .styled_text(&line, [ix + 8.0, iy + 4.0], theme.text, true);
-                record_hud_rect("inventory", "Envanter", [ix, iy, w, 16.0]);
-                left_cursor_y += 21.0;
+                    .styled_text(&line, [ix + 8.0, iy + 4.5], 0xFFD8_E2F0, false);
+                record_hud_rect("inventory", "Envanter", [ix, iy, w, 17.0]);
+                left_top_y += 22.0;
             }
         }
     }
 
-    // 4. Keystrokes HUD (live Prism Liquid Glass W/A/S/D/SPACE keys)
+    // 4. Keystrokes HUD (live Smoked-Obsidian W/A/S/D/SPACE + LMB/RMB)
     if state.is_enabled("keystrokes_hud") {
         let [ox, oy] = hud_offset(state, "keystrokes");
-        let kx = (8.0 + ox).clamp(2.0, (sw - 74.0).max(2.0));
-        let ky = (left_cursor_y + oy).clamp(2.0, (sh - 70.0).max(2.0));
+        let kx = (10.0 + ox).clamp(4.0, (sw - 74.0).max(4.0));
+        let ky = (left_top_y + oy).clamp(4.0, (sh - 86.0).max(4.0));
         let ks_h = draw_keystrokes(
             event.batch,
             kx,
@@ -1168,15 +1179,15 @@ pub fn handle_gui_render_post(
             prism_intensity,
         );
         record_hud_rect("keystrokes", "Tuş Göstergesi", [kx, ky, 72.0, ks_h]);
-        left_cursor_y += ks_h + 8.0;
+        left_top_y += ks_h + 7.0;
     }
 
     // 5. Radar HUD (2D mini-radar rotated by player yaw)
     if state.is_enabled("radar_hud") {
         let sz = state.get_int("radar_hud", "size", 88).clamp(60, 140) as f32;
         let [ox, oy] = hud_offset(state, "radar");
-        let rx = (8.0 + ox).clamp(2.0, (sw - sz - 2.0).max(2.0));
-        let ry = (left_cursor_y + oy).clamp(2.0, (sh - sz - 2.0).max(2.0));
+        let rx = (10.0 + ox).clamp(4.0, (sw - sz - 4.0).max(4.0));
+        let ry = (left_top_y + oy).clamp(4.0, (sh - sz - 4.0).max(4.0));
         draw_radar_hud(
             host,
             event.batch,
@@ -1189,30 +1200,18 @@ pub fn handle_gui_render_post(
             prism_intensity,
         );
         record_hud_rect("radar", "2B Radar", [rx, ry, sz, sz]);
-        left_cursor_y += sz + 8.0;
+        left_top_y += sz + 7.0;
     }
 
-    // 5b. Live Linux MPRIS Now Playing Music Widget (Prism Liquid Glass card)
-    if state.is_enabled("logo_widget") && state.get_bool("logo_widget", "now_playing", true) {
-        if let Some(media) = read_now_playing_nonblocking() {
-            let [ox, oy] = hud_offset(state, "now_playing");
-            draw_now_playing_hud(
-                event.batch,
-                8.0 + ox,
-                left_cursor_y + oy,
-                sw,
-                sh,
-                &media,
-                theme,
-                prism_time,
-                prism_intensity,
-            );
-        }
+    // 5b. Diagnostics Dock & Combat Log (top-left auto-stack, never overlapping)
+    draw_diagnostics_dock(host, event.batch, state, sw, sh, &theme, &mut left_top_y);
+    if state.is_enabled("combat_log") && state.get_bool("combat_log", "show_card", true) {
+        draw_combat_log_hud(event.batch, state, sw, sh, now_ms, &theme, &mut left_top_y, prism_intensity);
     }
 
-    // 6. Array List (top-right, sorted descending by pixel width)
-    if state.is_enabled("array_list") {
-        draw_array_list(
+    // 5c. Live Schematic & Materials Checklist HUD Card (top-left stack during preview/build)
+    if !state.gui.open {
+        draw_builder_materials_hud(
             event.batch,
             state,
             sw,
@@ -1220,10 +1219,28 @@ pub fn handle_gui_render_post(
             theme,
             prism_time,
             prism_intensity,
+            &mut left_top_y,
         );
     }
 
-    // 7. Coords HUD (bottom-left: Overworld + Nether + Facing)
+    // 6. Top-Right Zone: Minimap first, then Gameplay-only ArrayList cleanly below it
+    if state.is_enabled("minimap_hud") {
+        draw_minimap_hud(host, event.batch, state, sw, sh, &theme, &mut right_top_y, prism_intensity);
+    }
+    if state.is_enabled("array_list") {
+        draw_array_list(
+            event.batch,
+            state,
+            sw,
+            sh,
+            right_top_y,
+            theme,
+            prism_time,
+            prism_intensity,
+        );
+    }
+
+    // 7. Bottom-Left Zone (stacks upward: Coords -> Spotify/NowPlaying -> Audio Spectrum)
     if state.is_enabled("coords_hud") {
         if let Some(ref c) = cam {
             let [cx, cy, cz] = c.position;
@@ -1231,7 +1248,7 @@ pub fn handle_gui_render_post(
             let is_nether = c.dimension.contains("nether");
             let coord_text = if is_nether {
                 format!(
-                    "XYZ: {:.1}, {:.1}, {:.1}  [{}]  |  OW: {:.0}, {:.0}",
+                    "XYZ: {:.1}, {:.1}, {:.1}  [{}]  •  OW: {:.0}, {:.0}",
                     cx,
                     cy,
                     cz,
@@ -1241,7 +1258,7 @@ pub fn handle_gui_render_post(
                 )
             } else {
                 format!(
-                    "XYZ: {:.1}, {:.1}, {:.1}  [{}]  |  Nether: {:.0}, {:.0}",
+                    "XYZ: {:.1}, {:.1}, {:.1}  [{}]  •  Nether: {:.0}, {:.0}",
                     cx,
                     cy,
                     cz,
@@ -1252,8 +1269,8 @@ pub fn handle_gui_render_post(
             };
             let tw = event.batch.styled_text_width(&coord_text) + 18.0;
             let [ox, oy] = hud_offset(state, "coords");
-            let cx_hud = (8.0 + ox).clamp(2.0, (sw - tw - 2.0).max(2.0));
-            let y = ((sh - 25.0).max(32.0) + oy).clamp(2.0, (sh - 20.0).max(2.0));
+            let cx_hud = (10.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
+            let y = (left_bot_y - 18.0 + oy).clamp(4.0, (sh - 20.0).max(4.0));
             draw_hud_card(
                 event.batch,
                 cx_hud,
@@ -1267,12 +1284,37 @@ pub fn handle_gui_render_post(
             );
             event
                 .batch
-                .styled_text(&coord_text, [cx_hud + 8.0, y + 4.8], theme.text, true);
+                .styled_text(&coord_text, [cx_hud + 8.0, y + 4.8], 0xFFE2_E8F0, false);
             record_hud_rect("coords", "Koordinatlar", [cx_hud, y, tw, 18.0]);
+            left_bot_y -= 23.0;
         }
     }
 
-    // 8. Armor HUD (compact equipped armor indicator above coords if enabled)
+    // Deduplicated Music Widget: Spotify HUD takes priority over legacy logo_widget.now_playing
+    if state.is_enabled("spotify_hud") {
+        draw_spotify_hud(event.batch, state, sw, sh, now_ms, &theme, prism_time, &mut left_bot_y, prism_intensity);
+    } else if state.is_enabled("logo_widget") && state.get_bool("logo_widget", "now_playing", true) {
+        if let Some(media) = read_now_playing_nonblocking() {
+            let [ox, oy] = hud_offset(state, "now_playing");
+            draw_now_playing_hud(
+                event.batch,
+                10.0 + ox,
+                left_bot_y - 32.0 + oy,
+                sw,
+                sh,
+                &media,
+                theme,
+                prism_time,
+                prism_intensity,
+            );
+            left_bot_y -= 38.0;
+        }
+    }
+    if state.is_enabled("audio_reactive") && state.get_bool("audio_reactive", "show_visualizer", true) {
+        draw_audio_visualizer_hud(event.batch, state, sw, sh, &theme, &mut left_bot_y, prism_intensity);
+    }
+
+    // 8. Center Combat Focus (around hotbar & crosshair)
     if state.is_enabled("armor_hud") {
         draw_armor_hud(
             host,
@@ -1284,8 +1326,18 @@ pub fn handle_gui_render_post(
             prism_intensity,
         );
     }
-
-    // 9. Target HUD (live crosshair / combat target card near center-right)
+    if state.is_enabled("gear_manager") && state.get_bool("gear_manager", "warn_missing", true) {
+        draw_gear_manager_hud(event.batch, state, sw, sh, now_ms, prism_intensity);
+    }
+    if state.is_enabled("sound_locator") {
+        draw_sound_locator_hud(host, event.batch, sw, sh, now_ms, &theme, prism_intensity);
+    }
+    if state.is_enabled("totem_counter") {
+        draw_totem_counter_hud(event.batch, state, sw, sh, now_ms, &theme, prism_intensity);
+    }
+    if state.is_enabled("custom_flame") && state.local_on_fire {
+        draw_custom_flame_hud(event.batch, state, sw, sh, prism_time, &theme);
+    }
     if state.is_enabled("target_hud") {
         if let Some(ref target) = state.last_target {
             if now_ms.saturating_sub(target.updated_ms) <= TARGET_HUD_HOLD_MS {
@@ -1301,8 +1353,6 @@ pub fn handle_gui_render_post(
             }
         }
     }
-
-    // 10. Custom Crosshair+ & Timed X Hit Marker
     if state.is_enabled("crosshair_plus") {
         draw_crosshair_plus(event.batch, sw * 0.5, sh * 0.5, state.bps_speed, theme);
     }
@@ -1312,63 +1362,15 @@ pub fn handle_gui_render_post(
         draw_hit_marker(event.batch, sw * 0.5, sh * 0.5, alpha_t);
     }
 
-    // 10b. Live Schematic & Materials Checklist HUD Card (visible during 3D preview or active build)
-    if !state.gui.open {
-        draw_builder_materials_hud(
-            event.batch,
-            state,
-            sw,
-            sh,
-            theme,
-            prism_time,
-            prism_intensity,
-        );
-    }
-
-    // 10c. Corz-Inspired DYTON Visuals Pro HUD Suite (Smoked-Obsidian & Prism Neon)
-    if state.is_enabled("spotify_hud") {
-        draw_spotify_hud(event.batch, state, sw, sh, now_ms, &theme, prism_time);
-    }
-    if state.is_enabled("totem_counter") {
-        draw_totem_counter_hud(event.batch, state, sw, sh, now_ms, &theme);
-    }
-    if state.is_enabled("custom_flame") && state.local_on_fire {
-        draw_custom_flame_hud(event.batch, state, sw, sh, prism_time, &theme);
-    }
-    if state.is_enabled("hand_glow") && state.get_bool("hand_glow", "inspect_badge", true) {
-        draw_hand_glow_hud(event.batch, state, sw, sh, prism_time, &theme);
+    // 9. Top-Center secondary banners (PathBot & PearlCatch stack below Compass)
+    if state.is_enabled("path_bot") {
+        draw_path_bot_hud(event.batch, state, sw, sh, &theme, &mut top_center_y, prism_intensity);
     }
     if state.is_enabled("pearl_catch") {
-        draw_pearl_catch_banner(event.batch, sw, now_ms, &theme);
+        draw_pearl_catch_banner(event.batch, sw, now_ms, &theme, &mut top_center_y, prism_intensity);
     }
-    if state.is_enabled("pvp_bot") {
-        draw_pvp_bot_hud(event.batch, state, sw, sh, &theme);
-    }
-    if state.is_enabled("path_bot") {
-        draw_path_bot_hud(event.batch, state, sw, sh, &theme);
-    }
-    if state.is_enabled("combat_log") && state.get_bool("combat_log", "show_card", true) {
-        draw_combat_log_hud(event.batch, state, sw, sh, now_ms, &theme);
-    }
-    if state.is_enabled("audio_reactive") && state.get_bool("audio_reactive", "show_visualizer", true) {
-        draw_audio_visualizer_hud(event.batch, state, sw, sh, &theme);
-    }
-    if state.is_enabled("gear_manager") && state.get_bool("gear_manager", "warn_missing", true) {
-        draw_gear_manager_hud(event.batch, state, sw, sh, now_ms);
-    }
-    if state.is_enabled("minimap_hud") {
-        draw_minimap_hud(host, event.batch, state, sw, sh, &theme);
-    }
-    if state.is_enabled("ping_hud") {
-        draw_ping_hud(event.batch, state, sw, sh, &theme);
-    }
-    if state.is_enabled("sound_locator") {
-        draw_sound_locator_hud(host, event.batch, sw, sh, now_ms, &theme);
-    }
-    draw_diagnostics_dock(host, event.batch, state, sw, sh, &theme);
-    crate::features::apex_v5::render_hud(host, event.batch, state, sw, sh, now_ms, &theme);
 
-    // 11. Notifications Toast Stack (bottom-right Prism Liquid Glass toasts)
+    // 10. Bottom-Right Auto-Stack (Notifications -> HandGlow -> SysGraph/Potions -> PvP Bot)
     if state.is_enabled("notifications") && !state.notifications.is_empty() {
         draw_notifications(
             event.batch,
@@ -1379,10 +1381,31 @@ pub fn handle_gui_render_post(
             theme,
             prism_time,
             prism_intensity,
+            &mut right_bot_y,
         );
+    }
+    if state.is_enabled("hand_glow") && state.get_bool("hand_glow", "inspect_badge", true) {
+        draw_hand_glow_hud(event.batch, state, sw, sh, prism_time, &theme, &mut right_bot_y, prism_intensity);
+    }
+    crate::features::apex_v5::render_hud(
+        host,
+        event.batch,
+        state,
+        sw,
+        sh,
+        now_ms,
+        &theme,
+        &mut left_top_y,
+        &mut right_bot_y,
+        &mut top_center_y,
+        compass_drawn,
+    );
+    if state.is_enabled("pvp_bot") {
+        draw_pvp_bot_hud(event.batch, state, sw, sh, &theme, &mut right_bot_y, prism_intensity);
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_builder_materials_hud(
     draw: &mut dyn DrawContext,
     state: &DytonState,
@@ -1391,6 +1414,7 @@ fn draw_builder_materials_hud(
     theme: ThemePalette,
     prism_time: f32,
     prism_intensity: f32,
+    left_top_y: &mut f32,
 ) {
     let snap = crate::features::builder::gui_snapshot();
     if (!snap.preview_active && snap.queue_len == 0 && !snap.paused) || snap.materials.is_empty() {
@@ -1407,8 +1431,9 @@ fn draw_builder_materials_hud(
     let h = header_h + shown_rows as f32 * row_h + extra_h + 8.0;
 
     let [ox, oy] = hud_offset(state, "builder_materials");
-    let x = (8.0 + ox).clamp(2.0, (sw - w - 2.0).max(2.0));
-    let y = ((sh * 0.30).max(78.0) + oy).clamp(2.0, (sh - h - 2.0).max(2.0));
+    let x = (10.0 + ox).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (*left_top_y + oy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    *left_top_y += h + 7.0;
 
     draw_hud_card(draw, x, y, w, h, theme, true, prism_time + 0.35, prism_intensity);
     record_hud_rect("builder_materials", "İnşa Malzemeleri", [x, y, w, h]);
@@ -1671,6 +1696,7 @@ fn extract_dbus_meta_string(body: &str, key: &str) -> Option<String> {
     if val.is_empty() { None } else { Some(val.to_string()) }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_spotify_hud(
     draw: &mut dyn DrawContext,
     state: &DytonState,
@@ -1679,26 +1705,34 @@ fn draw_spotify_hud(
     now_ms: u64,
     theme: &ThemePalette,
     prism_time: f32,
+    left_bot_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let snap = poll_spotify_mpris_snapshot(now_ms);
     let [dx, dy] = state.hud_offsets.get("spotify_hud").copied().unwrap_or([0.0, 0.0]);
-    let w = 176.0_f32;
+    let w = 178.0_f32;
     let h = 42.0_f32;
-    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (sh - 96.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (*left_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("spotify_hud", "Spotify HUD", [x, y, w, h]);
+    *left_bot_y -= h + 6.0;
 
-    // DYTON Smoked-Obsidian card + subtle Spotify emerald / theme prism rim
-    draw_rounded_rect(draw, x, y, w, h, 6.0, 0xD80A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 6.0, 1.0, 0x2AFF_FFFF);
     let accent = if snap.active && snap.playing { 0xFF1D_B954 } else { with_alpha(theme.accent, 0xFF) };
-    draw.fill([x + 1.0, y + 6.0, 2.5, h - 12.0], accent);
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xE20A_0D14);
+        draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
+    } else {
+        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
+    }
+    draw.fill([x, y + 4.0, 2.0, h - 8.0], accent);
 
     // Animated 4-bar equalizer / music icon box on the left
     let box_x = x + 9.0;
     let box_y = y + 8.0;
-    draw_rounded_rect(draw, box_x, box_y, 24.0, 24.0, 4.0, 0xFF13_1A24);
-    draw_rounded_border(draw, box_x, box_y, 24.0, 24.0, 4.0, 0.8, with_alpha(accent, 0x77));
+    draw.fill([box_x, box_y, 24.0, 24.0], 0xFF12_1822);
+    draw.fill([box_x, box_y, 24.0, 1.0], with_alpha(accent, 0x66));
     if state.get_bool("spotify_hud", "equalizer", true) {
         for i in 0..4 {
             let phase = prism_time * 5.2 + (i as f32) * 1.45;
@@ -1735,12 +1769,12 @@ fn draw_spotify_hud(
     draw.styled_text_scaled(&artist_shown, [tx, y + 18.0], 0xFF8B_9BB0, 0.78, false);
 
     if state.get_bool("spotify_hud", "progress_bar", true) {
-        let bar_y = y + 32.0;
+        let bar_y = y + 32.5;
         let bar_w = w - 48.0;
-        draw_rounded_rect(draw, tx, bar_y, bar_w, 3.0, 1.5, 0xFF1D_2634);
+        draw.fill([tx, bar_y, bar_w, 2.5], 0xFF1D_2634);
         let fill_frac = if snap.active { snap.progress.clamp(0.05, 1.0) } else { 0.0 };
         if fill_frac > 0.01 {
-            draw_rounded_rect(draw, tx, bar_y, (bar_w * fill_frac).max(3.0), 3.0, 1.5, accent);
+            draw.fill([tx, bar_y, (bar_w * fill_frac).max(3.0), 2.5], accent);
         }
     }
 }
@@ -1752,13 +1786,14 @@ fn draw_totem_counter_hud(
     sh: f32,
     now_ms: u64,
     theme: &ThemePalette,
+    prism_intensity: f32,
 ) {
     let count = state.local_totem_count;
     let [dx, dy] = state.hud_offsets.get("totem_counter").copied().unwrap_or([0.0, 0.0]);
     let w = 64.0_f32;
-    let h = 24.0_f32;
-    let x = (sw * 0.5 + 102.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (sh - 34.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let h = 22.0_f32;
+    let x = (sw * 0.5 + 100.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (sh - 27.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("totem_counter", "Totem Sayacı", [x, y, w, h]);
 
     let warn_low = state.get_bool("totem_counter", "warn_low", true) && count <= 1;
@@ -1766,14 +1801,21 @@ fn draw_totem_counter_hud(
     let border_col = if warn_low {
         with_alpha(0xFFFF_4D6D, (0x66 as f32 + pulse * 0x88 as f32) as u8)
     } else {
-        with_alpha(theme.accent, 0x48)
+        0x24FF_FFFF
     };
 
-    draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD60A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, border_col);
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE20A_0D14);
+        draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, border_col);
+    } else {
+        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, 1.0], border_col);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
+    }
+    draw.fill([x, y + 3.0, 2.0, h - 6.0], if warn_low { 0xFFFB_7185 } else { with_alpha(theme.accent, 0xFF) });
 
     // Crisp 8x8 pixel-art Totem of Undying icon (emerald eyes!)
-    draw_gear_pixel_icon(draw, x + 6.0, y + 4.0, 16.0, 5, "minecraft:totem_of_undying");
+    draw_gear_pixel_icon(draw, x + 6.0, y + 3.0, 16.0, 5, "minecraft:totem_of_undying");
 
     let txt = format!("x{count}");
     let txt_col = if count == 0 {
@@ -1781,9 +1823,9 @@ fn draw_totem_counter_hud(
     } else if count == 1 {
         0xFFF5_9E0B
     } else {
-        0xFF56_F086
+        0xFF4A_DE80
     };
-    draw.styled_text_scaled(&txt, [x + 27.0, y + 6.5], txt_col, 0.96, false);
+    draw.styled_text_scaled(&txt, [x + 27.0, y + 6.0], txt_col, 0.94, false);
 }
 
 fn draw_custom_flame_hud(
@@ -1813,6 +1855,7 @@ fn draw_custom_flame_hud(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_hand_glow_hud(
     draw: &mut dyn DrawContext,
     state: &DytonState,
@@ -1820,6 +1863,8 @@ fn draw_hand_glow_hud(
     sh: f32,
     prism_time: f32,
     theme: &ThemePalette,
+    right_bot_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let raw_item = &state.local_gear_slots[4];
     if raw_item.is_empty() || raw_item.ends_with("air") {
@@ -1834,20 +1879,27 @@ fn draw_hand_glow_hud(
     let name = &state.local_held_item;
     let name_w = draw.styled_text_width_scaled(name, 0.84);
     let w = (name_w + 34.0).clamp(84.0, 176.0);
-    let h = 24.0_f32;
-    let x = (sw - w - 14.0).max(4.0);
-    let y = (sh - 34.0).max(4.0);
+    let h = 23.0_f32;
+    let x = (sw - w - 10.0).max(4.0);
+    let y = (*right_bot_y - h).clamp(4.0, (sh - h - 4.0).max(4.0));
+    *right_bot_y -= h + 6.0;
 
-    draw_rounded_rect(draw, x, y, w, h, 5.0, 0xCE0A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, with_alpha(glow_col, 0x88));
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE00A_0D14);
+        draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
+    } else {
+        draw.fill([x, y, w, h], 0xE00A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+    }
+    draw.fill([x + w - 2.0, y + 3.0, 2.0, h - 6.0], glow_col);
 
-    // Animated diagonal prism glint bar sweeping across the inspect badge
-    let sweep = ((prism_time * 0.85) % 1.0) * (w - 16.0);
-    draw.fill([x + 6.0 + sweep, y + 1.0, 12.0, 1.5], with_alpha(glow_col, 0xCC));
+    // Subtle specular glint along top hairline
+    let sweep = ((prism_time * 0.65) % 1.0) * (w - 18.0);
+    draw.fill([x + 6.0 + sweep, y, 14.0, 1.0], with_alpha(glow_col, 0x99));
 
-    draw_gear_pixel_icon(draw, x + 5.0, y + 4.0, 16.0, 4, raw_item);
-    let shown = truncate_hud_text(draw, name, (w - 28.0).max(32.0));
-    draw.styled_text_scaled(&shown, [x + 25.0, y + 6.5], 0xFFF1_F5F9, 0.84, false);
+    draw_gear_pixel_icon(draw, x + 5.0, y + 3.5, 16.0, 4, raw_item);
+    let shown = truncate_hud_text(draw, name, (w - 30.0).max(32.0));
+    draw.styled_text_scaled(&shown, [x + 25.0, y + 6.0], 0xFFF1_F5F9, 0.84, false);
 }
 
 static PEARL_CATCH_ALERT: OnceLock<Mutex<(f64, u64)>> = OnceLock::new();
@@ -1863,6 +1915,8 @@ fn draw_pearl_catch_banner(
     sw: f32,
     now_ms: u64,
     theme: &ThemePalette,
+    top_center_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let (dist, exp) = PEARL_CATCH_ALERT
         .get_or_init(|| Mutex::new((0.0, 0)))
@@ -1873,45 +1927,60 @@ fn draw_pearl_catch_banner(
         return;
     }
     let msg = format!("INCI INISI  •  {:.1}m", dist);
-    let tw = draw.styled_text_width_scaled(&msg, 0.90);
+    let tw = draw.styled_text_width_scaled(&msg, 0.88);
     let w = (tw + 32.0).max(132.0);
-    let h = 24.0_f32;
+    let h = 22.0_f32;
     let x = (sw - w) * 0.5;
-    let y = 42.0_f32;
+    let y = *top_center_y;
+    *top_center_y += h + 5.0;
     let pulse = (((now_ms as f32) * 0.014).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
     let border = with_alpha(0xFFFF_4D6D, (0x88 as f32 + pulse * 0x70 as f32) as u8);
-    draw_rounded_rect(draw, x, y, w, h, 5.0, 0xE20B_0E15);
-    draw_rounded_border(draw, x, y, w, h, 5.0, 1.2, border);
-    draw_gear_pixel_icon(draw, x + 6.0, y + 4.0, 15.0, 4, "minecraft:ender_pearl");
-    draw.styled_text_scaled(&msg, [x + 25.0, y + 6.5], with_alpha(theme.text, 0xFF), 0.90, false);
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE60B_0E15);
+        draw_rounded_border(draw, x, y, w, h, 4.5, 1.1, border);
+    } else {
+        draw.fill([x, y, w, h], 0xE60B_0E15);
+        draw.fill([x, y, w, 1.0], border);
+    }
+    draw_gear_pixel_icon(draw, x + 6.0, y + 3.5, 15.0, 4, "minecraft:ender_pearl");
+    draw.styled_text_scaled(&msg, [x + 25.0, y + 6.0], with_alpha(theme.text, 0xFF), 0.88, false);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_pvp_bot_hud(
     draw: &mut dyn DrawContext,
     state: &DytonState,
     sw: f32,
     sh: f32,
     theme: &ThemePalette,
+    right_bot_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let snap = crate::features::pvp_bot::snapshot();
     let [dx, dy] = state.hud_offsets.get("pvp_bot_hud").copied().unwrap_or([0.0, 0.0]);
     let w = 166.0_f32;
     let h = 48.0_f32;
-    let x = (sw - w - 12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (sh * 0.5 - 24.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("pvp_bot_hud", "PvP Bot Durumu", [x, y, w, h]);
+    *right_bot_y -= h + 6.0;
 
     let phase_col = snap.phase.accent_color();
-    draw_rounded_rect(draw, x, y, w, h, 6.0, 0xDC0A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 6.0, 1.0, with_alpha(phase_col, 0x77));
-    draw.fill([x + 1.0, y + 6.0, 2.5, h - 12.0], phase_col);
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xE20A_0D14);
+        draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
+    } else {
+        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+    }
+    draw.fill([x, y + 5.0, 2.0, h - 10.0], phase_col);
 
     // Header: PVP BOT + Phase Pill
-    draw.styled_text_scaled("PVP BOT", [x + 9.0, y + 6.0], with_alpha(theme.text, 0xFF), 0.86, false);
+    draw.styled_text_scaled("PVP BOT", [x + 9.0, y + 6.0], with_alpha(theme.text, 0xFF), 0.84, false);
     let phase_lbl = snap.phase.label();
     let pw = draw.styled_text_width_scaled(phase_lbl, 0.74) + 10.0;
     let px = x + w - pw - 7.0;
-    draw_rounded_rect(draw, px, y + 5.0, pw, 12.0, 3.0, with_alpha(phase_col, 0x30));
+    draw.fill([px, y + 5.0, pw, 12.0], with_alpha(phase_col, 0x2A));
     draw.styled_text_scaled(phase_lbl, [px + 5.0, y + 6.5], phase_col, 0.74, false);
 
     // Target line + HP bar
@@ -1926,10 +1995,10 @@ fn draw_pvp_bot_hud(
     let bar_x = x + 9.0;
     let bar_y = y + 31.0;
     let bar_w = w - 18.0;
-    draw_rounded_rect(draw, bar_x, bar_y, bar_w, 3.0, 1.5, 0xFF1C_2533);
+    draw.fill([bar_x, bar_y, bar_w, 2.5], 0xFF1C_2533);
     if !snap.target_name.is_empty() {
         let ratio = (snap.target_hp / snap.target_max_hp.max(1.0)).clamp(0.0, 1.0);
-        draw_rounded_rect(draw, bar_x, bar_y, (bar_w * ratio).max(3.0), 3.0, 1.5, phase_col);
+        draw.fill([bar_x, bar_y, (bar_w * ratio).max(3.0), 2.5], phase_col);
     }
 
     // Footer stats
@@ -2056,6 +2125,7 @@ fn tick_minimap_scanner(host: &dyn ClientHost, level: LevelRef, pos: [f64; 3], r
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_minimap_hud(
     host: &dyn ClientHost,
     draw: &mut dyn DrawContext,
@@ -2063,16 +2133,25 @@ fn draw_minimap_hud(
     sw: f32,
     sh: f32,
     theme: &ThemePalette,
+    right_top_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let size = (state.get_float("minimap_hud", "size", 104.0) as f32).clamp(76.0, 148.0);
     let [dx, dy] = state.hud_offsets.get("minimap_hud").copied().unwrap_or([0.0, 0.0]);
-    let x = (sw - size - 12.0 + dx).clamp(4.0, (sw - size - 4.0).max(4.0));
-    let y = (12.0 + dy).clamp(4.0, (sh - size - 18.0).max(4.0));
+    let x = (sw - size - 10.0 + dx).clamp(4.0, (sw - size - 4.0).max(4.0));
     let total_h = size + 16.0;
+    let y = (*right_top_y + dy).clamp(4.0, (sh - total_h - 4.0).max(4.0));
     record_hud_rect("minimap_hud", "Canlı Mini-Harita", [x, y, size, total_h]);
+    *right_top_y += total_h + 7.0;
 
-    draw_rounded_rect(draw, x, y, size, total_h, 6.0, 0xDF0A_0E14);
-    draw_rounded_border(draw, x, y, size, total_h, 6.0, 1.0, with_alpha(theme.accent, 0x66));
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, size, total_h, 5.0, 0xE40A_0D14);
+        draw_rounded_border(draw, x, y, size, total_h, 5.0, 1.0, 0x26FF_FFFF);
+    } else {
+        draw.fill([x, y, size, total_h], 0xE40A_0D14);
+        draw.fill([x, y, size, 1.0], 0x22FF_FFFF);
+        draw.fill([x, y + total_h - 1.0, size, 1.0], 0x18FF_FFFF);
+    }
 
     let pad = 4.0_f32;
     let map_x = x + pad;
@@ -2165,18 +2244,26 @@ fn draw_audio_visualizer_hud(
     sw: f32,
     sh: f32,
     theme: &ThemePalette,
+    left_bot_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let sens = state.get_float("audio_reactive", "sensitivity", 1.4) as f32;
     let bands = crate::features::audio_reactive::spectrum_bands(sens);
     let [dx, dy] = state.hud_offsets.get("audio_reactive").copied().unwrap_or([0.0, 0.0]);
     let w = 114.0_f32;
     let h = 34.0_f32;
-    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (sh - 138.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (*left_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("audio_reactive", "Ses Spektrumu", [x, y, w, h]);
+    *left_bot_y -= h + 6.0;
 
-    draw_rounded_rect(draw, x, y, w, h, 5.0, 0xD20A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, with_alpha(theme.accent, 0x60));
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE00A_0D14);
+        draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
+    } else {
+        draw.fill([x, y, w, h], 0xE00A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+    }
     let bar_w = 6.0_f32;
     let gap = 2.5_f32;
     for (i, &lvl) in bands.iter().enumerate() {
@@ -2191,6 +2278,7 @@ fn draw_audio_visualizer_hud(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_combat_log_hud(
     draw: &mut dyn DrawContext,
     state: &DytonState,
@@ -2198,6 +2286,8 @@ fn draw_combat_log_hud(
     sh: f32,
     now_ms: u64,
     theme: &ThemePalette,
+    left_top_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let auto_reset = state.get_int("combat_log", "auto_reset_sec", 45).max(10) as u64;
     let snap = crate::features::combat_log::snapshot(now_ms, auto_reset);
@@ -2205,15 +2295,21 @@ fn draw_combat_log_hud(
         return;
     }
     let [dx, dy] = state.hud_offsets.get("combat_log").copied().unwrap_or([0.0, 0.0]);
-    let w = 162.0_f32;
+    let w = 166.0_f32;
     let h = 46.0_f32;
-    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (sh * 0.5 - 23.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("combat_log", "PvP Maç Özeti", [x, y, w, h]);
+    *left_top_y += h + 7.0;
 
-    draw_rounded_rect(draw, x, y, w, h, 6.0, 0xDA0A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 6.0, 1.0, with_alpha(theme.accent, 0x55));
-    draw.fill([x + 1.0, y + 6.0, 2.5, h - 12.0], with_alpha(theme.accent, 0xFF));
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 5.0, 0xE20A_0D14);
+        draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, 0x24FF_FFFF);
+    } else {
+        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+    }
+    draw.fill([x, y + 5.0, 2.0, h - 10.0], with_alpha(theme.accent, 0xFF));
 
     let hdr = if snap.opponent.is_empty() {
         format!("DUEL • {}s", snap.duration_sec)
@@ -2225,7 +2321,7 @@ fn draw_combat_log_hud(
 
     let crit_pct = if snap.hits_dealt > 0 { (snap.crits_dealt * 100) / snap.hits_dealt } else { 0 };
     let r1 = format!("Vuruş: {} (%{} crit) • Alınan: {}", snap.hits_dealt, crit_pct, snap.hits_taken);
-    draw.styled_text_scaled(&r1, [x + 9.0, y + 19.5], 0xFF56_F086, 0.76, false);
+    draw.styled_text_scaled(&r1, [x + 9.0, y + 19.5], 0xFF4A_DE80, 0.76, false);
 
     let r2 = format!("CPS: {}/{} • Hasar: {:.1} • Totem: {}", snap.live_cps, snap.peak_cps, snap.damage_taken, snap.totems_popped);
     draw.styled_text_scaled(&r2, [x + 9.0, y + 32.0], 0xFF94_A3B8, 0.74, false);
@@ -2237,24 +2333,33 @@ fn draw_path_bot_hud(
     sw: f32,
     sh: f32,
     theme: &ThemePalette,
+    top_center_y: &mut f32,
+    prism_intensity: f32,
 ) {
     let snap = crate::features::path_bot::snapshot();
     if !snap.active {
         return;
     }
     let [dx, dy] = state.hud_offsets.get("path_bot_hud").copied().unwrap_or([0.0, 0.0]);
-    let w = 178.0_f32;
-    let h = 34.0_f32;
+    let w = 182.0_f32;
+    let h = 32.0_f32;
     let x = ((sw - w) * 0.5 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (14.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let y = (*top_center_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("path_bot_hud", "3B A* Yol Bulucu", [x, y, w, h]);
+    *top_center_y += h + 5.0;
 
-    draw_rounded_rect(draw, x, y, w, h, 5.0, 0xDC0A_0E14);
-    draw_rounded_border(draw, x, y, w, h, 5.0, 1.0, with_alpha(theme.accent, 0x77));
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 4.5, 0xE20A_0D14);
+        draw_rounded_border(draw, x, y, w, h, 4.5, 1.0, 0x24FF_FFFF);
+    } else {
+        draw.fill([x, y, w, h], 0xE20A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+    }
+    draw.fill([x, y + 4.0, 2.0, h - 8.0], with_alpha(theme.accent, 0xFF));
     let title = truncate_hud_text(draw, &snap.status_text, w - 16.0);
-    draw.styled_text_scaled(&title, [x + 8.0, y + 6.0], with_alpha(theme.accent, 0xFF), 0.82, false);
+    draw.styled_text_scaled(&title, [x + 8.0, y + 5.5], with_alpha(theme.accent, 0xFF), 0.82, false);
     let sub = format!("Kalan düğüm: {}  •  Kazılan cevher: {}", snap.remaining_nodes, snap.mined_ores);
-    draw.styled_text_scaled(&sub, [x + 8.0, y + 19.0], 0xFF94_A3B8, 0.75, false);
+    draw.styled_text_scaled(&sub, [x + 8.0, y + 18.0], 0xFF94_A3B8, 0.74, false);
 }
 
 fn draw_gear_manager_hud(
@@ -2263,24 +2368,30 @@ fn draw_gear_manager_hud(
     sw: f32,
     sh: f32,
     now_ms: u64,
+    prism_intensity: f32,
 ) {
-    // Show sleek warning pill when wearing partial armor (1..=3 pieces) so player catches broken pieces immediately!
+    // Show sleek warning pill cleanly above Armor HUD when wearing partial armor (1..=3 pieces)
     let pcs = state.local_server_snapshot.armor_pieces;
     if pcs == 0 || pcs >= 4 {
         return;
     }
     let missing = 4u8.saturating_sub(pcs);
-    let msg = format!("ZIRH UYARISI • {missing} PARCA EKSIK!");
-    let tw = draw.styled_text_width_scaled(&msg, 0.82);
-    let w = tw + 20.0;
-    let h = 20.0_f32;
+    let msg = format!("ZIRH UYARISI • {missing} PARCA EKSIK");
+    let tw = draw.styled_text_width_scaled(&msg, 0.80);
+    let w = tw + 18.0;
+    let h = 19.0_f32;
     let x = (sw - w) * 0.5;
-    let y = sh - 66.0;
+    let y = (sh - 80.0).max(24.0);
     let pulse = (((now_ms as f32) * 0.012).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
     let border = with_alpha(0xFFFF_4D6D, (0x77 as f32 + pulse * 0x80 as f32) as u8);
-    draw_rounded_rect(draw, x, y, w, h, 4.0, 0xDC12_090E);
-    draw_rounded_border(draw, x, y, w, h, 4.0, 1.0, border);
-    draw.styled_text_scaled(&msg, [x + 10.0, y + 5.0], 0xFFFB_7185, 0.82, false);
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, h, 4.0, 0xE212_090E);
+        draw_rounded_border(draw, x, y, w, h, 4.0, 1.0, border);
+    } else {
+        draw.fill([x, y, w, h], 0xE212_090E);
+        draw.fill([x, y, w, 1.0], border);
+    }
+    draw.styled_text_scaled(&msg, [x + 9.0, y + 5.0], 0xFFFB_7185, 0.80, false);
 }
 
 fn draw_ping_hud(
@@ -2289,21 +2400,25 @@ fn draw_ping_hud(
     sw: f32,
     sh: f32,
     theme: &ThemePalette,
+    left_top_y: &mut f32,
 ) {
     let ms = state.server_mspt.round().clamp(1.0, 999.0) as u32;
     let [dx, dy] = state.hud_offsets.get("ping_hud").copied().unwrap_or([0.0, 0.0]);
     let w = 66.0_f32;
-    let h = 18.0_f32;
-    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (54.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let h = 17.0_f32;
+    let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("ping_hud", "Gecikme (Ping)", [x, y, w, h]);
+    *left_top_y += h + 5.0;
 
     let dot_col = if ms <= 60 { 0xFF34_D399 } else if ms <= 130 { 0xFFF5_9E0B } else { 0xFFFB_7185 };
-    draw.fill([x, y, w, h], 0xD20A_0E14);
+    draw.fill([x, y, w, h], 0xE00A_0D14);
+    draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+    draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
     draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
-    draw.fill([x + 6.0, y + 7.0, 4.0, 4.0], dot_col);
+    draw.fill([x + 6.0, y + 6.5, 4.0, 4.0], dot_col);
     let txt = format!("{ms} ms");
-    draw.styled_text_scaled(&txt, [x + 14.0, y + 4.5], 0xFFE2_E8F0, 0.82, false);
+    draw.styled_text_scaled(&txt, [x + 14.0, y + 4.5], 0xFFE2_E8F0, 0.80, false);
 }
 
 static LAST_SOUND_EVENT: OnceLock<Mutex<([f64; 3], String, u64)>> = OnceLock::new();
@@ -2321,6 +2436,7 @@ fn draw_sound_locator_hud(
     sh: f32,
     now_ms: u64,
     theme: &ThemePalette,
+    prism_intensity: f32,
 ) {
     let (spos, label, exp) = LAST_SOUND_EVENT
         .get_or_init(|| Mutex::new(([0.0; 3], String::new(), 0)))
@@ -2347,9 +2463,14 @@ fn draw_sound_locator_hud(
     let tw = draw.styled_text_width_scaled(&msg, 0.80);
     let w = tw + 18.0;
     let x = (sw - w) * 0.5;
-    let y = sh - 92.0;
-    draw_rounded_rect(draw, x, y, w, 19.0, 4.0, 0xD80A_0E14);
-    draw_rounded_border(draw, x, y, w, 19.0, 4.0, 0.9, with_alpha(theme.accent, 0x77));
+    let y = (sh - 104.0).max(24.0);
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, x, y, w, 19.0, 4.0, 0xE20A_0D14);
+        draw_rounded_border(draw, x, y, w, 19.0, 4.0, 0.9, with_alpha(theme.accent, 0x66));
+    } else {
+        draw.fill([x, y, w, 19.0], 0xE20A_0D14);
+        draw.fill([x, y, w, 1.0], with_alpha(theme.accent, 0x66));
+    }
     draw.styled_text_scaled(&msg, [x + 9.0, y + 4.5], 0xFFF1_F5F9, 0.80, false);
 }
 
@@ -2360,6 +2481,7 @@ fn draw_diagnostics_dock(
     sw: f32,
     sh: f32,
     theme: &ThemePalette,
+    left_top_y: &mut f32,
 ) {
     let mut rows: Vec<String> = Vec::new();
     if state.is_enabled("mixin_audit") {
@@ -2393,16 +2515,19 @@ fn draw_diagnostics_dock(
     }
     let [dx, dy] = state.hud_offsets.get("diagnostics_dock").copied().unwrap_or([0.0, 0.0]);
     let w = 178.0_f32;
-    let h = 14.0 + (rows.len() as f32) * 11.5;
-    let x = (12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
-    let y = (80.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+    let h = 15.0 + (rows.len() as f32) * 11.5;
+    let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+    let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
     record_hud_rect("diagnostics_dock", "Tanılama Paneli", [x, y, w, h]);
+    *left_top_y += h + 7.0;
 
-    draw.fill([x, y, w, h], 0xD20A_0E14);
+    draw.fill([x, y, w, h], 0xE00A_0D14);
+    draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+    draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
     draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xCC));
     draw.styled_text_scaled("DIAGNOSTICS", [x + 8.0, y + 3.5], with_alpha(theme.accent, 0xFF), 0.72, false);
     for (i, line) in rows.iter().enumerate() {
-        draw.styled_text_scaled(line, [x + 8.0, y + 13.0 + (i as f32) * 11.5], 0xFFCB_D5E1, 0.72, false);
+        draw.styled_text_scaled(line, [x + 8.0, y + 13.5 + (i as f32) * 11.5], 0xFFCB_D5E1, 0.72, false);
     }
 }
 
@@ -3032,7 +3157,7 @@ fn draw_hud_card(
 ) {
     if prism_intensity > 0.02 {
         let accent2 = prism_secondary_accent(theme.accent);
-        let radius = (h * 0.36).clamp(5.0, 9.0);
+        let radius = (h * 0.28).clamp(4.0, 6.0);
         draw_prism_liquid_panel(
             draw,
             x,
@@ -3049,28 +3174,18 @@ fn draw_hud_card(
         );
         if left_accent {
             let bar_h = (h - 6.0).max(4.0);
-            draw_rounded_rect_gradient(
-                draw,
-                x + 2.5,
-                y + (h - bar_h) * 0.5,
-                2.5,
-                bar_h,
-                1.25,
-                theme.accent,
-                accent2,
-            );
+            draw.fill([x + 1.0, y + (h - bar_h) * 0.5, 2.0, bar_h], with_alpha(theme.accent, 0xFF));
         }
         return;
     }
 
-    let top_bg = with_alpha(theme.panel, 0xCC);
-    let bot_bg = with_alpha(theme.background, 0xDD);
-    draw.fill_gradient([x, y, w, h], top_bg, bot_bg);
-    // Subtle 1px outer frame
-    draw.fill([x, y, w, 1.0], with_alpha(theme.accent, 0x44));
-    draw.fill([x, y + h - 1.0, w, 1.0], 0x5500_0000);
+    draw.fill([x, y, w, h], 0xE20A_0D14);
+    draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+    draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
+    draw.fill([x, y, 1.0, h], 0x18FF_FFFF);
+    draw.fill([x + w - 1.0, y, 1.0, h], 0x18FF_FFFF);
     if left_accent {
-        draw.fill([x, y, 2.5, h], theme.accent);
+        draw.fill([x, y, 2.0, h], with_alpha(theme.accent, 0xFF));
     }
 }
 
@@ -3080,14 +3195,29 @@ fn draw_array_list(
     state: &DytonState,
     sw: f32,
     sh: f32,
+    start_y: f32,
     theme: ThemePalette,
     prism_time: f32,
     prism_intensity: f32,
 ) {
+    use crate::state::ModuleCategory;
+    // Show ONLY active gameplay modules (never internal Hud / Ui / Config / Diagnostics toggles!)
     let mut active: Vec<(&'static str, f32)> = state
         .modules
         .iter()
-        .filter(|m| m.enabled)
+        .filter(|m| {
+            m.enabled
+                && matches!(
+                    m.category,
+                    ModuleCategory::Combat
+                        | ModuleCategory::Movement
+                        | ModuleCategory::Render
+                        | ModuleCategory::Vfx
+                        | ModuleCategory::Player
+                        | ModuleCategory::World
+                        | ModuleCategory::Misc
+                )
+        })
         .map(|m| (m.name, draw.styled_text_width(m.name)))
         .collect();
 
@@ -3098,68 +3228,29 @@ fn draw_array_list(
             .then_with(|| a.0.cmp(b.0))
     });
 
-    let accent2 = prism_secondary_accent(theme.accent);
-    let mut y = 40.0_f32;
+    let _ = prism_time;
+    let mut y = start_y;
     let row_h = 13.5_f32;
     for (idx, (name, text_w)) in active.into_iter().enumerate() {
-        if y + row_h > sh - 52.0 {
+        if y + row_h > sh - 60.0 {
             break;
         }
         let safe_w = text_w.max(name.chars().count() as f32 * 5.6);
         let box_w = safe_w + 15.0;
-        let x = (sw - box_w - 8.0).max(8.0);
+        let x = (sw - box_w - 10.0).max(8.0);
         let row_accent = shift_accent_brightness(theme.accent, idx);
 
         if prism_intensity > 0.02 {
-            draw_rounded_rect_gradient(
-                draw,
-                x,
-                y,
-                box_w,
-                row_h,
-                4.0,
-                with_alpha(theme.background, 0xA8),
-                with_alpha(theme.panel, 0xBC),
-            );
-            draw.fill(
-                [x + 4.0, y + 0.5, (box_w - 8.0).max(0.0), 1.0],
-                with_alpha(0x00FF_FFFF, (26.0 * prism_intensity).min(46.0) as u8),
-            );
-            draw_rounded_rect_gradient(
-                draw,
-                x + box_w - 2.6,
-                y + 1.5,
-                2.4,
-                row_h - 3.0,
-                1.2,
-                row_accent,
-                accent2,
-            );
+            draw_rounded_rect(draw, x, y, box_w, row_h, 3.0, 0xDC0A_0D14);
+            draw.fill([x + box_w - 2.2, y + 1.5, 2.2, row_h - 3.0], row_accent);
             if idx == 0 {
-                draw_prism_chromatic_border(
-                    draw,
-                    x,
-                    y,
-                    box_w,
-                    row_h,
-                    4.0,
-                    0.9,
-                    row_accent,
-                    accent2,
-                    prism_time,
-                    prism_intensity * 0.75,
-                    1.0,
-                );
+                draw.fill([x + 3.0, y, (box_w - 6.0).max(0.0), 1.0], 0x26FF_FFFF);
             }
         } else {
-            draw.fill_gradient(
-                [x, y, box_w, row_h],
-                with_alpha(theme.background, 0xB8),
-                with_alpha(theme.panel, 0xCC),
-            );
-            draw.fill([x + box_w - 2.5, y, 2.5, row_h], row_accent);
+            draw.fill([x, y, box_w, row_h], 0xDC0A_0D14);
+            draw.fill([x + box_w - 2.2, y, 2.2, row_h], row_accent);
         }
-        draw.styled_text(name, [x + 5.5, y + 2.5], row_accent, true);
+        draw.styled_text(name, [x + 6.0, y + 2.5], 0xFFF1_F5F9, false);
         y += row_h + 1.5;
     }
 }
@@ -3202,11 +3293,19 @@ fn draw_keystrokes(
     );
 
     let row3 = row2 + key_s + gap;
-    let space_w = key_s * 3.0 + gap * 2.0;
-    let space_h = 15.0_f32;
-    draw_key_box(draw, x, row3, space_w, space_h, "SPACE", sp_on, theme, prism_time + 0.60, prism_intensity);
+    let total_w = key_s * 3.0 + gap * 2.0;
+    let space_h = 14.0_f32;
+    draw_key_box(draw, x, row3, total_w, space_h, "SPACE", sp_on, theme, prism_time + 0.60, prism_intensity);
 
-    (row3 + space_h) - y
+    let row4 = row3 + space_h + gap;
+    let btn_w = (total_w - gap) * 0.5;
+    let btn_h = 14.0_f32;
+    let lmb_on = state.hit_marker_until_ms > 0 && state.move_state.sprint;
+    let rmb_on = state.move_state.sneak;
+    draw_key_box(draw, x, row4, btn_w, btn_h, "LMB", lmb_on, theme, prism_time + 0.70, prism_intensity);
+    draw_key_box(draw, x + btn_w + gap, row4, btn_w, btn_h, "RMB", rmb_on, theme, prism_time + 0.80, prism_intensity);
+
+    (row4 + btn_h) - y
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3222,69 +3321,29 @@ fn draw_key_box(
     prism_time: f32,
     prism_intensity: f32,
 ) {
+    let _ = prism_time;
     if prism_intensity > 0.02 {
-        let accent2 = prism_secondary_accent(theme.accent);
-        let r = 5.5_f32.min(h * 0.45);
+        let r = 4.0_f32.min(h * 0.4);
         if pressed {
-            draw_rounded_rect_gradient(
-                draw,
-                x,
-                y,
-                w,
-                h,
-                r,
-                with_alpha(theme.accent, 0xE6),
-                with_alpha(accent2, 0xCC),
-            );
-            draw_prism_chromatic_border(
-                draw,
-                x,
-                y,
-                w,
-                h,
-                r,
-                1.1,
-                0xFFFF_FFFF,
-                theme.accent,
-                prism_time,
-                prism_intensity,
-                1.0,
-            );
+            draw_rounded_rect(draw, x, y, w, h, r, with_alpha(theme.accent, 0xE6));
+            draw_rounded_border(draw, x, y, w, h, r, 1.0, 0x55FF_FFFF);
         } else {
-            draw_prism_liquid_panel(
-                draw,
-                x,
-                y,
-                w,
-                h,
-                r,
-                theme.background,
-                theme.accent,
-                accent2,
-                prism_time,
-                prism_intensity * 0.8,
-                1.0,
-            );
+            draw_rounded_rect(draw, x, y, w, h, r, 0xDC0A_0D14);
+            draw_rounded_border(draw, x, y, w, h, r, 1.0, 0x22FF_FFFF);
         }
     } else if pressed {
-        draw.fill_gradient(
-            [x, y, w, h],
-            theme.accent,
-            with_alpha(theme.accent, 0xCC),
-        );
+        draw.fill([x, y, w, h], with_alpha(theme.accent, 0xEE));
     } else {
-        draw.fill_gradient(
-            [x, y, w, h],
-            with_alpha(theme.panel, 0xB8),
-            with_alpha(theme.background, 0xCC),
-        );
-        draw.fill([x, y, w, 1.0], with_alpha(theme.accent, 0x44));
+        draw.fill([x, y, w, h], 0xDC0A_0D14);
+        draw.fill([x, y, w, 1.0], 0x22FF_FFFF);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
     }
-    let tw = draw.styled_text_width(label);
+    let scale = if label.len() >= 3 { 0.76 } else { 0.92 };
+    let tw = draw.styled_text_width_scaled(label, scale);
     let tx = x + (w - tw) * 0.5;
-    let ty = y + (h - 8.0) * 0.5;
-    let fg = if pressed { 0xFF0D_1117 } else { theme.text };
-    draw.styled_text(label, [tx, ty], fg, !pressed);
+    let ty = y + (h - 7.5 * scale) * 0.5;
+    let fg = if pressed { 0xFF0A_0D14 } else { 0xFFE2_E8F0 };
+    draw.styled_text_scaled(label, [tx, ty], fg, scale, false);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3523,13 +3582,17 @@ fn draw_target_hud(
     prism_time: f32,
     prism_intensity: f32,
 ) {
-    let dist_label = format!("{:.1}m", target.distance);
-    let dw = draw.styled_text_width(&dist_label);
+    let max_hp = target.max_health.max(1.0);
+    let hp_ratio = (target.health / max_hp).clamp(0.0, 1.0);
+    let hp_num = format!("{:.0}", target.health.max(0.0).ceil());
+    let sub_label = format!("{:.1}m  •  {:.1}/{:.0} HP", target.distance, target.health.max(0.0), max_hp);
+    let hp_w = draw.styled_text_width(&hp_num);
     let nw = draw.styled_text_width(&target.name);
-    let card_w = (nw + dw + 28.0).clamp(152.0, 244.0);
+    let sw_sub = draw.styled_text_width_scaled(&sub_label, 0.80);
+    let card_w = (nw + hp_w + 26.0).max(sw_sub + 20.0).clamp(136.0, 224.0);
     let card_h = 40.0_f32;
-    let x = (sw * 0.5 + 22.0).min(sw - card_w - 10.0).max(10.0);
-    let y = (sh * 0.5 + 16.0).min(sh - card_h - 32.0).max(10.0);
+    let x = (sw * 0.5 + 20.0).min(sw - card_w - 10.0).max(10.0);
+    let y = (sh * 0.5 + 14.0).min(sh - card_h - 32.0).max(10.0);
 
     draw_hud_card(
         draw,
@@ -3538,47 +3601,50 @@ fn draw_target_hud(
         card_w,
         card_h,
         theme,
-        true,
+        false,
         prism_time + 0.12,
         prism_intensity,
     );
 
-    draw.styled_text(&target.name, [x + 9.0, y + 6.5], theme.text, true);
-    draw.styled_text(
-        &dist_label,
-        [x + card_w - dw - 8.0, y + 6.5],
-        theme.accent,
-        true,
-    );
+    let pad = 9.0_f32;
+    let hp_col = if hp_ratio >= 0.55 {
+        0xFF4A_DE80
+    } else if hp_ratio >= 0.28 {
+        0xFFFA_CC15
+    } else {
+        0xFFFB_7185
+    };
 
-    let max_hp = target.max_health.max(1.0);
-    let hp_ratio = (target.health / max_hp).clamp(0.0, 1.0);
-    let bar_x = x + 9.0;
-    let bar_y = y + 21.0;
-    let bar_w = card_w - 18.0;
-    let bar_h = 9.0;
+    // Row 1: Crisp white Name + integer HP on right (matching ht2killa Smoked-Obsidian card)
+    draw.styled_text(&target.name, [x + pad, y + 6.0], 0xFFF8_FAFC, false);
+    draw.styled_text(&hp_num, [x + card_w - pad - hp_w, y + 6.0], hp_col, false);
 
-    draw_rounded_rect(draw, bar_x, bar_y, bar_w, bar_h, 4.5, 0xAA16_2032);
-    let hp_color = health_bar_color(hp_ratio);
-    let filled_w = (bar_w * hp_ratio).max(0.0);
-    if filled_w > 2.0 {
-        draw_rounded_rect_gradient(
-            draw,
-            bar_x,
-            bar_y,
-            filled_w,
-            bar_h,
-            4.5,
-            hp_color,
-            with_alpha(hp_color, 0xCC),
-        );
+    // Crisp 1px accent divider + sleek 3px health bar underneath
+    let bar_x = x + pad;
+    let bar_w = (card_w - pad * 2.0).max(20.0);
+    draw.fill([bar_x, y + 17.5, bar_w, 1.0], with_alpha(theme.accent, 0xAA));
+
+    let bar_y = y + 20.5;
+    let bar_h = 3.0_f32;
+    if prism_intensity > 0.02 {
+        draw_rounded_rect(draw, bar_x, bar_y, bar_w, bar_h, 1.5, 0x2E38_4657);
+        let filled_w = (bar_w * hp_ratio).max(0.0);
+        if filled_w > 2.0 {
+            draw_rounded_rect(draw, bar_x, bar_y, filled_w, bar_h, 1.5, hp_col);
+        }
+    } else {
+        draw.fill([bar_x, bar_y, bar_w, bar_h], 0x2E38_4657);
+        let filled_w = (bar_w * hp_ratio).max(0.0);
+        if filled_w > 1.0 {
+            draw.fill([bar_x, bar_y, filled_w, bar_h], hp_col);
+        }
     }
 
-    let hp_txt = format!("{:.1} / {:.0} HP", target.health.max(0.0), max_hp);
-    draw.styled_text(&hp_txt, [bar_x + 4.0, bar_y + 1.0], 0xFFFF_FFFF, true);
+    // Row 2: Muted distance + exact HP readout
+    draw.styled_text_scaled(&sub_label, [bar_x, y + 27.5], 0xFF94_A3B8, 0.80, false);
 }
 
-/// Skyrim / Apex style top-center Prism Liquid Glass sliding compass bar with Waypoint markers.
+/// Skyrim / Apex style top-center Smoked-Obsidian sliding compass bar with Waypoint markers.
 #[allow(clippy::too_many_arguments)]
 fn draw_compass_hud(
     draw: &mut dyn DrawContext,
@@ -3588,13 +3654,15 @@ fn draw_compass_hud(
     theme: ThemePalette,
     ox: f32,
     oy: f32,
+    top_center_y: &mut f32,
     prism_time: f32,
     prism_intensity: f32,
 ) {
-    let bar_w = 248.0_f32.min((sw - 40.0).max(120.0));
-    let bar_h = 22.0_f32;
+    let bar_w = 240.0_f32.min((sw - 40.0).max(120.0));
+    let bar_h = 21.0_f32;
     let x = (sw * 0.5 - bar_w * 0.5 + ox).clamp(4.0, (sw - bar_w - 4.0).max(4.0));
-    let y = (8.0 + oy).clamp(2.0, 260.0);
+    let y = (*top_center_y + oy).clamp(2.0, 260.0);
+    *top_center_y += bar_h + 5.0;
 
     draw_hud_card(
         draw,
@@ -4067,7 +4135,7 @@ fn draw_gear_pixel_icon(
 ) {
     let s = item_id.strip_prefix("minecraft:").unwrap_or(item_id);
     if s.is_empty() || s == "air" {
-        draw_rounded_rect(draw, x + 2.0, y + 2.0, (size - 4.0).max(2.0), (size - 4.0).max(2.0), 2.0, 0x16FF_FFFF);
+        draw.fill([x + 2.0, y + 2.0, (size - 4.0).max(2.0), (size - 4.0).max(2.0)], 0x16FF_FFFF);
         return;
     }
 
@@ -4295,38 +4363,54 @@ fn draw_armor_hud(
     let Some(lp) = host.local_player() else { return };
     let Some(liv) = host.living(lp.entity()) else { return };
     let slots = [
-        ("K", EquipmentSlot::Head),
-        ("G", EquipmentSlot::Chest),
-        ("P", EquipmentSlot::Legs),
-        ("B", EquipmentSlot::Feet),
+        EquipmentSlot::Head,
+        EquipmentSlot::Chest,
+        EquipmentSlot::Legs,
+        EquipmentSlot::Feet,
     ];
+    let mut ids: [String; 4] = Default::default();
     let mut equipped = 0usize;
-    let mut labels: Vec<&str> = Vec::with_capacity(4);
-    for (short, slot) in slots {
-        if liv.equipment(host, slot).is_some() {
-            equipped += 1;
-            labels.push(short);
+    for (idx, slot) in slots.into_iter().enumerate() {
+        if let Some(st) = liv.equipment(host, slot) {
+            if st.count() > 0 {
+                let id = st.item().id(host);
+                if !id.is_empty() && id != "minecraft:air" {
+                    ids[idx] = id;
+                    equipped += 1;
+                }
+            }
         }
     }
     if equipped == 0 {
         return;
     }
-    let txt = format!("Zırh [{equipped}/4]: {}", labels.join(" "));
-    let w = draw.styled_text_width(&txt) + 14.0;
+    let icon_sz = 13.0_f32;
+    let gap = 4.0_f32;
+    let count_txt = format!("{equipped}/4");
+    let cw = draw.styled_text_width_scaled(&count_txt, 0.78);
+    let w = 8.0 + 4.0 * icon_sz + 3.0 * gap + 8.0 + cw + 7.0;
+    let h = 21.0_f32;
     let x = (sw * 0.5 - w * 0.5).max(8.0);
-    let y = (sh - 58.0).max(24.0);
+    let y = (sh - 56.0).max(24.0);
     draw_hud_card(
         draw,
         x,
         y,
         w,
-        15.0,
+        h,
         theme,
         false,
         prism_time + 0.4,
         prism_intensity,
     );
-    draw.styled_text(&txt, [x + 7.0, y + 3.5], theme.accent, true);
+    let mut ix = x + 7.0;
+    for (idx, item_id) in ids.iter().enumerate() {
+        draw_gear_pixel_icon(draw, ix, y + (h - icon_sz) * 0.5, icon_sz, idx, item_id);
+        ix += icon_sz + gap;
+    }
+    draw.fill([ix + 1.0, y + 4.0, 1.0, h - 8.0], 0x22FF_FFFF);
+    let count_col = if equipped == 4 { 0xFF4A_DE80 } else { 0xFFFA_CC15 };
+    draw.styled_text_scaled(&count_txt, [ix + 6.0, y + 6.0], count_col, 0.78, false);
 }
 
 fn draw_crosshair_plus(
@@ -4395,12 +4479,12 @@ fn draw_notifications(
     theme: ThemePalette,
     prism_time: f32,
     prism_intensity: f32,
+    right_bot_y: &mut f32,
 ) {
-    let mut y = (sh - 28.0).max(40.0);
+    let _ = (sh, prism_time);
     let toast_h = 21.0_f32;
-    let accent2 = prism_secondary_accent(theme.accent);
 
-    for (idx, (msg, created_ms)) in state.notifications.iter().rev().enumerate() {
+    for (msg, created_ms) in state.notifications.iter().rev() {
         let age = now_ms.saturating_sub(*created_ms);
         if age >= NOTIFICATION_TTL_MS {
             continue;
@@ -4417,8 +4501,9 @@ fn draw_notifications(
             0.0
         };
         let x = (sw - w - 10.0 + slide).max(8.0);
+        let y = (*right_bot_y - toast_h).max(48.0);
 
-        let bg_alpha = (210.0 * fade) as u8;
+        let bg_alpha = (224.0 * fade) as u8;
         let accent_alpha = (255.0 * fade) as u8;
         let text_alpha = (255.0 * fade) as u8;
         if text_alpha < 8 {
@@ -4426,59 +4511,26 @@ fn draw_notifications(
         }
 
         if prism_intensity > 0.02 {
-            draw_prism_liquid_panel(
-                draw,
-                x,
-                y,
-                w,
-                toast_h,
-                7.5,
-                theme.background,
-                theme.accent,
-                accent2,
-                prism_time + idx as f32 * 0.22,
-                prism_intensity,
-                fade,
-            );
-            draw_rounded_rect_gradient(
-                draw,
-                x + 2.5,
-                y + 3.5,
-                2.5,
-                toast_h - 7.0,
-                1.25,
-                with_alpha(theme.accent, accent_alpha),
-                with_alpha(accent2, accent_alpha),
-            );
-            let prog_w = ((w - 12.0) * progress).max(0.0);
-            if prog_w > 2.0 {
-                draw_rounded_rect_gradient(
-                    draw,
-                    x + 6.0,
-                    y + toast_h - 2.6,
-                    prog_w,
-                    1.8,
-                    0.9,
-                    with_alpha(theme.accent, accent_alpha),
-                    with_alpha(accent2, accent_alpha),
-                );
+            draw_rounded_rect(draw, x, y, w, toast_h, 4.5, with_alpha(0x000A_0D14, bg_alpha));
+            draw_rounded_border(draw, x, y, w, toast_h, 4.5, 1.0, with_alpha(0x00FF_FFFF, (36.0 * fade) as u8));
+            draw.fill([x, y + 3.0, 2.0, toast_h - 6.0], with_alpha(theme.accent, accent_alpha));
+            let prog_w = ((w - 8.0) * progress).max(0.0);
+            if prog_w > 1.5 {
+                draw.fill([x + 4.0, y + toast_h - 2.0, prog_w, 1.5], with_alpha(theme.accent, accent_alpha));
             }
         } else {
-            draw.fill_gradient(
-                [x, y, w, toast_h],
-                with_alpha(theme.panel, bg_alpha),
-                with_alpha(theme.background, bg_alpha),
-            );
-            draw.fill([x, y, 2.5, toast_h], with_alpha(theme.accent, accent_alpha));
+            draw.fill([x, y, w, toast_h], with_alpha(0x000A_0D14, bg_alpha));
+            draw.fill([x, y, w, 1.0], with_alpha(0x00FF_FFFF, (32.0 * fade) as u8));
+            draw.fill([x, y, 2.0, toast_h], with_alpha(theme.accent, accent_alpha));
             draw.fill(
-                [x + 2.5, y + toast_h - 1.5, (w - 2.5) * progress, 1.5],
+                [x + 2.0, y + toast_h - 1.5, (w - 2.0) * progress, 1.5],
                 with_alpha(theme.accent, accent_alpha),
             );
         }
-        draw.styled_text(msg, [x + 9.0, y + 5.5], with_alpha(theme.text, text_alpha), true);
+        draw.styled_text(msg, [x + 9.0, y + 5.5], with_alpha(0x00F1_F5F9, text_alpha), false);
 
-        y -= toast_h + 5.0;
-        if y < 60.0 {
+        *right_bot_y -= toast_h + 5.0;
+        if *right_bot_y < 80.0 {
             break;
         }
     }
@@ -4836,7 +4888,7 @@ mod tests {
         };
         handle_gui_render_post(&host, &mut ev, &mut st);
 
-        assert!(draw.texts.iter().any(|(t, _, _)| t.contains("DYTON PRO+ v2.1") && t.contains("144 FPS")));
+        assert!(draw.texts.iter().any(|(t, _, _)| t.contains("DYTON PRO+ v5.2") && t.contains("144 FPS")));
         assert!(draw.texts.iter().any(|(t, _, _)| t.contains("Nether: 10, -20") && t.contains("N (-Z)")));
         assert!(draw.texts.iter().any(|(t, _, _)| t.contains("KillAura: AÇIK")));
         assert_eq!(draw.quads.len(), 4, "Hit marker X should submit 4 diagonal quads in classic HUD mode");
