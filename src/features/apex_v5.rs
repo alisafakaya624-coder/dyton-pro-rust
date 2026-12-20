@@ -716,26 +716,30 @@ pub fn render_hud(
     let accent = with_alpha(effective_accent(state, theme.accent, now_ms), 0xFF);
     let _ = host;
 
-    // 1. SysGraph HUD (live FPS sparkline + RAM % — bottom-right stack)
+    // 1. SysGraph HUD (Minimal Card — live FPS sparkline + RAM %)
     if state.is_enabled("sys_graph_hud") {
         let (hist, ram) = rt().lock().map(|g| (g.fps_history.clone(), g.ram_pct)).unwrap_or_default();
         let w = 132.0_f32;
-        let h = 42.0_f32;
+        let h = 44.0_f32;
         let [dx, dy] = state.hud_offsets.get("sys_graph_hud").copied().unwrap_or([0.0, 0.0]);
         let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xE00A_0D14);
-        draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
-        draw.fill([x, y + h - 1.0, w, 1.0], 0x18FF_FFFF);
-        draw.fill([x, y, 2.0, h], accent);
-        let hdr = format!("{} FPS  •  RAM {}%", state.current_fps, ram);
-        draw.styled_text_scaled(&hdr, [x + 8.0, y + 4.5], 0xFFF1_F5F9, 0.74, false);
+        draw.fill([x, y, w, h], 0xEA0B_0D12);
+        draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
+        draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
+        draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
+        draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
+        draw.styled_text_scaled("System", [x + 7.0, y + 4.5], 0xFFF1_F5F9, 0.74, false);
+        let right_txt = format!("{} FPS • {}%", state.current_fps, ram);
+        let rw = draw.styled_text_width_scaled(&right_txt, 0.72);
+        draw.styled_text_scaled(&right_txt, [x + w - rw - 7.0, y + 4.5], 0xFF94_A3B8, 0.72, false);
+        draw.fill([x + 6.0, y + 15.0, w - 12.0, 1.0], 0x14FF_FFFF);
         for (i, &fps) in hist.iter().enumerate() {
             let norm = (fps as f32 / 120.0).clamp(0.06, 1.0);
-            let bh = norm * 21.0;
+            let bh = norm * 20.0;
             let bx = x + 7.0 + (i as f32) * 2.45;
-            let col = if fps >= 50 { 0xFF34_D399 } else if fps >= 25 { 0xFFF5_9E0B } else { 0xFFFB_7185 };
-            draw.fill([bx, y + h - 4.0 - bh, 1.9, bh], col);
+            let col = if fps >= 50 { accent } else if fps >= 25 { 0xFFFF_7A1A } else { 0xFFEF_4444 };
+            draw.fill([bx, y + h - 4.5 - bh, 1.9, bh], col);
         }
         *right_bot_y -= h + 6.0;
     }
@@ -765,58 +769,98 @@ pub fn render_hud(
         *top_center_y += h + 6.0;
     }
 
-    // 3. Clock & Uptime HUD (`clock_hud` — top-left auto-stack)
+    // 3. Clock & Uptime HUD (`clock_hud` — top-left auto-stack, minimal dark card)
     if state.is_enabled("clock_hud") {
         let start = rt().lock().map(|g| g.session_start_ms).unwrap_or(now_ms);
         let up = now_ms.saturating_sub(start) / 1000;
-        let txt = format!("OTURUM  {:02}:{:02}", up / 60, up % 60);
-        let w = draw.styled_text_width_scaled(&txt, 0.76) + 18.0;
+        let val = format!("{:02}:{:02}", up / 60, up % 60);
+        let vw = draw.styled_text_width_scaled(&val, 0.76);
+        let w = (54.0 + vw + 16.0).max(86.0);
         let h = 18.0_f32;
         let [dx, dy] = state.hud_offsets.get("clock_hud").copied().unwrap_or([0.0, 0.0]);
         let x = (10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (*left_top_y + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xDF0A_0D14);
-        draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+        draw.fill([x, y, w, h], 0xEA0B_0D12);
+        draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y, 2.0, h], accent);
-        draw.styled_text_scaled(&txt, [x + 8.0, y + 5.0], 0xFFE2_E8F0, 0.76, false);
+        draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
+        draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
+        draw.styled_text_scaled("Session", [x + 7.0, y + 5.0], 0xFFF1_F5F9, 0.76, false);
+        draw.styled_text_scaled(&val, [x + w - vw - 7.0, y + 5.0], 0xFF94_A3B8, 0.76, false);
         *left_top_y += h + 6.0;
     }
 
-    // 4. CPS HUD (`cps_hud` — clean pill to the left of hotbar)
+    // 4. CPS HUD (`cps_hud` — clean minimal pill to the left of hotbar)
     if state.is_enabled("cps_hud") {
         let snap = crate::features::combat_log::snapshot(now_ms, 45);
-        let txt = format!("CPS  {} / {}", snap.live_cps, snap.peak_cps);
-        let w = (draw.styled_text_width_scaled(&txt, 0.78) + 18.0).max(74.0);
+        let val = format!("{}/{}", snap.live_cps, snap.peak_cps);
+        let vw = draw.styled_text_width_scaled(&val, 0.78);
+        let w = (36.0 + vw + 16.0).max(74.0);
         let h = 20.0_f32;
         let [dx, dy] = state.hud_offsets.get("cps_hud").copied().unwrap_or([0.0, 0.0]);
         let x = (sw * 0.5 - 98.0 - w + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
         let y = (sh - 26.0 + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
-        draw.fill([x, y, w, h], 0xDF0A_0D14);
-        draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+        draw.fill([x, y, w, h], 0xEA0B_0D12);
+        draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
         draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-        draw.fill([x, y, 2.0, h], accent);
-        draw.styled_text_scaled(&txt, [x + 8.0, y + 6.0], 0xFFE2_E8F0, 0.78, false);
+        draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
+        draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
+        draw.styled_text_scaled("CPS", [x + 7.0, y + 6.0], 0xFFF1_F5F9, 0.78, false);
+        draw.styled_text_scaled(&val, [x + w - vw - 7.0, y + 6.0], accent, 0.78, false);
     }
 
-    // 5. Status Pills (`potion_hud` — bottom-right auto-stack)
+    // 5. Potions / Status Minimal Card (`potion_hud` — exact dark card header + hairline rows)
     if state.is_enabled("potion_hud") {
-        let mut tags = Vec::new();
-        if state.local_on_fire { tags.push("ATES"); }
-        if state.local_server_snapshot.is_in_water { tags.push("SU"); }
-        if state.local_totem_count > 0 { tags.push("TOTEM"); }
-        if state.local_server_snapshot.armor_pieces == 4 { tags.push("ZIRH"); }
-        if !tags.is_empty() {
-            let txt = tags.join("  •  ");
-            let w = draw.styled_text_width_scaled(&txt, 0.76) + 18.0;
-            let h = 18.0_f32;
-            let x = (sw - w - 10.0).max(4.0);
-            let y = (*right_bot_y - h).clamp(4.0, (sh - h - 4.0).max(4.0));
-            draw.fill([x, y, w, h], 0xDF0A_0D14);
-            draw.fill([x, y, w, 1.0], 0x20FF_FFFF);
+        let mut rows: Vec<(&str, String, u32)> = Vec::new();
+        if state.local_on_fire {
+            rows.push(("Fire", "Active".to_string(), 0xFFEF_4444));
+        }
+        if state.local_server_snapshot.is_in_water {
+            rows.push(("Water", "Active".to_string(), 0xFF3B_82F6));
+        }
+        if state.local_totem_count > 0 {
+            rows.push(("Totems", format!("x{}", state.local_totem_count), 0xFFFF_7A1A));
+        }
+        if state.local_server_snapshot.armor_pieces > 0 {
+            rows.push(("Armor", format!("{}/4", state.local_server_snapshot.armor_pieces), 0xFFF8_FAFC));
+        }
+        if state.is_enabled("speed") {
+            rows.push(("Speed", format!("{:.1}", state.bps_speed), accent));
+        }
+        if !rows.is_empty() {
+            let w = 134.0_f32;
+            let hdr_h = 18.0_f32;
+            let row_h = 16.0_f32;
+            let h = hdr_h + (rows.len() as f32) * row_h + 4.0;
+            let [dx, dy] = state.hud_offsets.get("potion_hud").copied().unwrap_or([0.0, 0.0]);
+            let x = (sw - w - 10.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
+            let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
+            // Matte dark card shell + 1px hairline border
+            draw.fill([x, y, w, h], 0xEA0B_0D12);
+            draw.fill([x, y, w, 1.0], 0x16FF_FFFF);
             draw.fill([x, y + h - 1.0, w, 1.0], 0x16FF_FFFF);
-            draw.fill([x, y, 2.0, h], 0xFF34_D399);
-            draw.styled_text_scaled(&txt, [x + 8.0, y + 5.0], 0xFF56_F086, 0.76, false);
+            draw.fill([x, y, 1.0, h], 0x16FF_FFFF);
+            draw.fill([x + w - 1.0, y, 1.0, h], 0x16FF_FFFF);
+            // Centered "Potions" title + separator
+            let tw = draw.styled_text_width_scaled("Potions", 0.80);
+            draw.styled_text_scaled("Potions", [x + (w - tw) * 0.5, y + 5.0], 0xFFF1_F5F9, 0.80, false);
+            draw.fill([x + 6.0, y + hdr_h, w - 12.0, 1.0], 0x14FF_FFFF);
+            for (idx, (label, val, icon_col)) in rows.iter().enumerate() {
+                let ry = y + hdr_h + 2.0 + (idx as f32) * row_h;
+                if idx > 0 {
+                    draw.fill([x + 6.0, ry, w - 12.0, 1.0], 0x0CFF_FFFF);
+                }
+                // Crisp 4-dot clover icon on left
+                let ix = x + 8.0;
+                let iy = ry + 5.5;
+                draw.fill([ix, iy, 2.0, 2.0], *icon_col);
+                draw.fill([ix + 3.0, iy, 2.0, 2.0], *icon_col);
+                draw.fill([ix, iy + 3.0, 2.0, 2.0], *icon_col);
+                draw.fill([ix + 3.0, iy + 3.0, 2.0, 2.0], *icon_col);
+                draw.styled_text_scaled(label, [x + 18.0, ry + 4.5], 0xFFE2_E8F0, 0.78, false);
+                let vw = draw.styled_text_width_scaled(val, 0.76);
+                draw.styled_text_scaled(val, [x + w - vw - 8.0, ry + 4.5], 0xFF8C_98AB, 0.76, false);
+            }
             *right_bot_y -= h + 6.0;
         }
     }

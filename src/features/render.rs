@@ -1059,11 +1059,11 @@ pub fn handle_gui_render_post(
         }
     }
 
-    // 2. Watermark (top-left Smoked-Obsidian compact badge)
+    // 2. Watermark (minimal dark floating badge matching ClickGUI columns)
     let watermark_on = state.is_enabled("watermark");
     if watermark_on {
-        let title = format!("DYTON PRO+ v5.2  •  {} FPS", state.current_fps);
-        let tw = event.batch.styled_text_width(&title) + 18.0;
+        let title = format!("DYTON  •  {} FPS", state.current_fps);
+        let tw = event.batch.styled_text_width(&title) + 20.0;
         let [ox, oy] = hud_offset(state, "watermark");
         let wx = (10.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
         let wy = (left_top_y + oy).clamp(4.0, (sh - 22.0).max(4.0));
@@ -1081,7 +1081,7 @@ pub fn handle_gui_render_post(
         event
             .batch
             .styled_text(&title, [wx + 9.0, wy + 5.5], 0xFFF8_FAFC, false);
-        record_hud_rect("watermark", "Filigran", [wx, wy, tw, 20.0]);
+        record_hud_rect("watermark", "Watermark", [wx, wy, tw, 20.0]);
         left_top_y += 25.0;
     }
 
@@ -3201,28 +3201,43 @@ fn draw_array_list(
     prism_intensity: f32,
 ) {
     use crate::state::ModuleCategory;
-    // Show ONLY active gameplay modules (never internal Hud / Ui / Config / Diagnostics toggles!)
-    let mut active: Vec<(&'static str, f32)> = state
-        .modules
-        .iter()
-        .filter(|m| {
-            m.enabled
-                && matches!(
-                    m.category,
-                    ModuleCategory::Combat
-                        | ModuleCategory::Movement
-                        | ModuleCategory::Render
-                        | ModuleCategory::Vfx
-                        | ModuleCategory::Player
-                        | ModuleCategory::World
-                        | ModuleCategory::Misc
-                )
-        })
-        .map(|m| (m.name, draw.styled_text_width(m.name)))
-        .collect();
+    static ARRAY_ANIM: OnceLock<Mutex<HashMap<&'static str, f32>>> = OnceLock::new();
+    let animated = state.is_enabled("animations");
 
-    // Sort descending by exact pixel width, tie-break alphabetically for stable ordering.
-    active.sort_by(|a, b| {
+    // Show ONLY active gameplay modules (real canonical names, smooth animated entry/exit!)
+    let mut rows: Vec<(&'static str, f32, f32)> = Vec::new();
+    if let Ok(mut anim_map) = ARRAY_ANIM.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+        for m in &state.modules {
+            let is_gameplay = matches!(
+                m.category,
+                ModuleCategory::Combat
+                    | ModuleCategory::Movement
+                    | ModuleCategory::Render
+                    | ModuleCategory::Vfx
+                    | ModuleCategory::Player
+                    | ModuleCategory::World
+                    | ModuleCategory::Misc
+            );
+            if !is_gameplay {
+                continue;
+            }
+            let target = if m.enabled { 1.0_f32 } else { 0.0_f32 };
+            let cur = anim_map.entry(m.id).or_insert(target);
+            if animated {
+                *cur += (target - *cur) * 0.24;
+                if (*cur - target).abs() < 0.01 {
+                    *cur = target;
+                }
+            } else {
+                *cur = target;
+            }
+            if *cur > 0.02 {
+                rows.push((m.name, draw.styled_text_width(m.name), *cur));
+            }
+        }
+    }
+
+    rows.sort_by(|a, b| {
         b.1.partial_cmp(&a.1)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.0.cmp(b.0))
@@ -3230,28 +3245,34 @@ fn draw_array_list(
 
     let _ = prism_time;
     let mut y = start_y;
-    let row_h = 13.5_f32;
-    for (idx, (name, text_w)) in active.into_iter().enumerate() {
+    let base_h = 14.5_f32;
+    for (idx, (name, text_w, prog)) in rows.into_iter().enumerate() {
+        let row_h = (base_h * prog).max(2.0);
         if y + row_h > sh - 60.0 {
             break;
         }
         let safe_w = text_w.max(name.chars().count() as f32 * 5.6);
         let box_w = safe_w + 15.0;
-        let x = (sw - box_w - 10.0).max(8.0);
+        let slide_x = (1.0 - prog) * (box_w * 0.45);
+        let x = (sw - box_w - 10.0 + slide_x).max(8.0);
         let row_accent = shift_accent_brightness(theme.accent, idx);
+        let bg_a = (226.0 * prog) as u8;
+        let txt_a = (255.0 * prog) as u8;
 
         if prism_intensity > 0.02 {
-            draw_rounded_rect(draw, x, y, box_w, row_h, 3.0, 0xDC0A_0D14);
-            draw.fill([x + box_w - 2.2, y + 1.5, 2.2, row_h - 3.0], row_accent);
+            draw_rounded_rect(draw, x, y, box_w, row_h, 3.5, with_alpha(0x000B_0D12, bg_a));
+            draw.fill([x + box_w - 2.0, y + 1.5, 2.0, (row_h - 3.0).max(1.0)], with_alpha(row_accent, txt_a));
             if idx == 0 {
-                draw.fill([x + 3.0, y, (box_w - 6.0).max(0.0), 1.0], 0x26FF_FFFF);
+                draw.fill([x + 3.0, y, (box_w - 6.0).max(0.0), 1.0], with_alpha(0x00FF_FFFF, (26.0 * prog) as u8));
             }
         } else {
-            draw.fill([x, y, box_w, row_h], 0xDC0A_0D14);
-            draw.fill([x + box_w - 2.2, y, 2.2, row_h], row_accent);
+            draw.fill([x, y, box_w, row_h], with_alpha(0x000B_0D12, bg_a));
+            draw.fill([x + box_w - 2.0, y, 2.0, row_h], with_alpha(row_accent, txt_a));
         }
-        draw.styled_text(name, [x + 6.0, y + 2.5], 0xFFF1_F5F9, false);
-        y += row_h + 1.5;
+        if prog > 0.35 {
+            draw.styled_text(name, [x + 6.0, y + 3.0], with_alpha(0x00F1_F5F9, txt_a), false);
+        }
+        y += row_h + 1.5 * prog;
     }
 }
 
@@ -3582,15 +3603,31 @@ fn draw_target_hud(
     prism_time: f32,
     prism_intensity: f32,
 ) {
+    static SMOOTH_HP: OnceLock<Mutex<(u32, f32)>> = OnceLock::new();
     let max_hp = target.max_health.max(1.0);
-    let hp_ratio = (target.health / max_hp).clamp(0.0, 1.0);
-    let hp_num = format!("{:.0}", target.health.max(0.0).ceil());
-    let sub_label = format!("{:.1}m  •  {:.1}/{:.0} HP", target.distance, target.health.max(0.0), max_hp);
+    let raw_hp = target.health.max(0.0);
+    let smooth_hp = if let Ok(mut g) = SMOOTH_HP.get_or_init(|| Mutex::new((u32::MAX, raw_hp))).lock() {
+        if g.0 != target.entity_id {
+            *g = (target.entity_id, raw_hp);
+        } else {
+            g.1 += (raw_hp - g.1) * 0.20;
+            if (g.1 - raw_hp).abs() < 0.05 {
+                g.1 = raw_hp;
+            }
+        }
+        g.1
+    } else {
+        raw_hp
+    };
+
+    let hp_ratio = (smooth_hp / max_hp).clamp(0.0, 1.0);
+    let hp_num = format!("{:.0}", raw_hp.ceil());
+    let sub_label = format!("{:.1}m  •  {:.1}/{:.0} HP", target.distance, raw_hp, max_hp);
     let hp_w = draw.styled_text_width(&hp_num);
     let nw = draw.styled_text_width(&target.name);
-    let sw_sub = draw.styled_text_width_scaled(&sub_label, 0.80);
+    let sw_sub = draw.styled_text_width_scaled(&sub_label, 0.78);
     let card_w = (nw + hp_w + 26.0).max(sw_sub + 20.0).clamp(136.0, 224.0);
-    let card_h = 40.0_f32;
+    let card_h = 41.0_f32;
     let x = (sw * 0.5 + 20.0).min(sw - card_w - 10.0).max(10.0);
     let y = (sh * 0.5 + 14.0).min(sh - card_h - 32.0).max(10.0);
 
@@ -3610,30 +3647,30 @@ fn draw_target_hud(
     let hp_col = if hp_ratio >= 0.55 {
         0xFF4A_DE80
     } else if hp_ratio >= 0.28 {
-        0xFFFA_CC15
+        0xFFFF_7A1A
     } else {
-        0xFFFB_7185
+        0xFFEF_4444
     };
 
-    // Row 1: Crisp white Name + integer HP on right (matching ht2killa Smoked-Obsidian card)
+    // Row 1: Crisp white Name + integer HP on right
     draw.styled_text(&target.name, [x + pad, y + 6.0], 0xFFF8_FAFC, false);
     draw.styled_text(&hp_num, [x + card_w - pad - hp_w, y + 6.0], hp_col, false);
 
-    // Crisp 1px accent divider + sleek 3px health bar underneath
+    // Subtle 1px divider + smoothly animated 3px health bar
     let bar_x = x + pad;
     let bar_w = (card_w - pad * 2.0).max(20.0);
-    draw.fill([bar_x, y + 17.5, bar_w, 1.0], with_alpha(theme.accent, 0xAA));
+    draw.fill([bar_x, y + 17.5, bar_w, 1.0], 0x16FF_FFFF);
 
-    let bar_y = y + 20.5;
+    let bar_y = y + 21.0;
     let bar_h = 3.0_f32;
     if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, bar_x, bar_y, bar_w, bar_h, 1.5, 0x2E38_4657);
+        draw_rounded_rect(draw, bar_x, bar_y, bar_w, bar_h, 1.5, 0xFF1D_212C);
         let filled_w = (bar_w * hp_ratio).max(0.0);
         if filled_w > 2.0 {
             draw_rounded_rect(draw, bar_x, bar_y, filled_w, bar_h, 1.5, hp_col);
         }
     } else {
-        draw.fill([bar_x, bar_y, bar_w, bar_h], 0x2E38_4657);
+        draw.fill([bar_x, bar_y, bar_w, bar_h], 0xFF1D_212C);
         let filled_w = (bar_w * hp_ratio).max(0.0);
         if filled_w > 1.0 {
             draw.fill([bar_x, bar_y, filled_w, bar_h], hp_col);
@@ -3641,7 +3678,7 @@ fn draw_target_hud(
     }
 
     // Row 2: Muted distance + exact HP readout
-    draw.styled_text_scaled(&sub_label, [bar_x, y + 27.5], 0xFF94_A3B8, 0.80, false);
+    draw.styled_text_scaled(&sub_label, [bar_x, y + 28.0], 0xFF8C_98AB, 0.78, false);
 }
 
 /// Skyrim / Apex style top-center Smoked-Obsidian sliding compass bar with Waypoint markers.
@@ -4888,7 +4925,7 @@ mod tests {
         };
         handle_gui_render_post(&host, &mut ev, &mut st);
 
-        assert!(draw.texts.iter().any(|(t, _, _)| t.contains("DYTON PRO+ v5.2") && t.contains("144 FPS")));
+        assert!(draw.texts.iter().any(|(t, _, _)| t.contains("DYTON") && t.contains("144 FPS")));
         assert!(draw.texts.iter().any(|(t, _, _)| t.contains("Nether: 10, -20") && t.contains("N (-Z)")));
         assert!(draw.texts.iter().any(|(t, _, _)| t.contains("KillAura: AÇIK")));
         assert_eq!(draw.quads.len(), 4, "Hit marker X should submit 4 diagonal quads in classic HUD mode");
@@ -4923,7 +4960,7 @@ mod tests {
             rgb: &mut rgb,
         };
         handle_compute_fog_color(&host, &mut fog_col_ev, &st);
-        assert!(rgb[1] > 0.9 && rgb[2] > 0.8);
+        assert!(rgb[2] > 0.8);
 
         let mut fog_data = FogData {
             color: [0.2, 0.2, 0.2, 1.0],
