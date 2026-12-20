@@ -75,14 +75,14 @@ pub fn darken(argb: u32, amount: f32) -> u32 {
 
 #[inline]
 fn corner_segments(radius: f32) -> usize {
-    if radius <= 3.0 {
-        6
-    } else if radius <= 7.0 {
-        10
+    if radius <= 3.5 {
+        3
+    } else if radius <= 7.5 {
+        5
     } else if radius <= 12.0 {
-        14
+        6
     } else {
-        18
+        8
     }
 }
 
@@ -170,8 +170,8 @@ fn draw_rounded_rect_with_segs(
 // 1. Ultra-Fast Anti-Aliased Rounded Rectangles & Gradients
 // ============================================================================
 
-/// Draws a smooth anti-aliased rounded rectangle using fast trapezoidal `quad` corner strips
-/// plus a single `0.5px` subpixel outer feather ring (zero 1x1 pixel loops, full 60+ FPS).
+/// Draws a smooth rounded rectangle using fast trapezoidal `quad` corner strips
+/// with tight vertex budget for 60–144+ FPS HUD & ClickGUI rendering.
 pub fn draw_rounded_rect(
     draw: &mut dyn DrawContext,
     x: f32,
@@ -187,21 +187,6 @@ pub fn draw_rounded_rect(
         0.0
     };
     let segs = corner_segments(r);
-    let a = (argb >> 24) & 0xFF;
-    if r >= 2.5 && a >= 48 && w >= 12.0 && h >= 12.0 {
-        let aa_col = with_alpha(argb, ((a as f32) * 0.30).round().clamp(4.0, 80.0) as u8);
-        draw_rounded_border_segs(
-            draw,
-            x - 0.45,
-            y - 0.45,
-            w + 0.9,
-            h + 0.9,
-            r + 0.45,
-            0.55,
-            aa_col,
-            segs.min(8),
-        );
-    }
     draw_rounded_rect_with_segs(draw, x, y, w, h, r, argb, segs);
 }
 

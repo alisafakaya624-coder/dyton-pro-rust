@@ -1844,21 +1844,11 @@ fn render_custom_sky_voxel(
         ]
     };
 
-    // If no DYTON WGSL shaderpack is active, render a vivid lightweight 3D celestial line dome
-    // (stars + style-matched aurora / accretion ring / solar orbit) so CustomSky NEVER looks blank!
+    // If no DYTON WGSL shaderpack is active, render a clean lightweight 3D twinkling starfield
+    // (no floating wavy ribbon lines) so shaderless CustomSky stays sharp and fast.
     if !crate::ui_scale::is_dyton_wgsl_sky_active() {
         let star_r = dome_r * 0.94;
-        let (c_primary, c_secondary) = match style {
-            "black_hole" => (0xFFFF_9A3C, 0xFFFF_5E1A),
-            "blood_eclipse" | "crimson_moon" => (0xFFFF_3B5C, 0xFFDC_2626),
-            "saturn" | "binary_stars" => (0xFFF5_9E0B, 0xFFFDE047),
-            "nebula" | "supernova" | "synthwave" => (0xFFC0_84FC, 0xFFF4_72B6),
-            "plasma" | "pulsar" | "cyber_grid" => (0xFF38_BDF8, 0xFF22_D3EE),
-            "sakura_twilight" => (0xFFF9_A8D4, 0xFFF4_72B6),
-            _ => (0xFF34_D399, 0xFF38_BDF8),
-        };
-        // 1. Twinkling 3D starfield across upper hemisphere
-        for i in 0..48usize {
+        for i in 0..40usize {
             let fi = i as f64;
             let az = (fi * 2.399963) + t_sec * 0.008;
             let el = 0.14 + ((fi * 0.618033).fract()) * 1.18;
@@ -1866,24 +1856,7 @@ fn render_custom_sky_voxel(
             let a = (tw * 210.0) as u32;
             let p0 = sph(az, el, star_r);
             let p1 = sph(az + 0.004, el + 0.004, star_r);
-            push_line(lines, max_lines, p0, p1, with_alpha(0xFFFF_FAF5, a), 2.2, WorldDepth::Tested);
-        }
-        // 2. Signature celestial ribbon / accretion halo matching the selected sky style
-        let segs = 40usize;
-        let base_el = if matches!(style, "black_hole" | "saturn" | "blood_eclipse") { 0.56 } else { 0.34 };
-        for i in 0..segs {
-            let t0 = i as f64 / segs as f64;
-            let t1 = (i + 1) as f64 / segs as f64;
-            let a0 = t0 * std::f64::consts::TAU + t_sec * 0.06;
-            let a1 = t1 * std::f64::consts::TAU + t_sec * 0.06;
-            let w0 = (a0 * 3.0 + t_sec * 0.9).sin() * 0.09;
-            let w1 = (a1 * 3.0 + t_sec * 0.9).sin() * 0.09;
-            let p0 = sph(a0, base_el + w0, dome_r * 0.88);
-            let p1 = sph(a1, base_el + w1, dome_r * 0.88);
-            push_line(lines, max_lines, p0, p1, with_alpha(c_primary, 0xCC), 2.8, WorldDepth::Tested);
-            let q0 = sph(a0, base_el + 0.08 - w0 * 0.7, dome_r * 0.86);
-            let q1 = sph(a1, base_el + 0.08 - w1 * 0.7, dome_r * 0.86);
-            push_line(lines, max_lines, q0, q1, with_alpha(c_secondary, 0x99), 2.2, WorldDepth::Tested);
+            push_line(lines, max_lines, p0, p1, with_alpha(0xFFFF_FAF5, a), 2.0, WorldDepth::Tested);
         }
     }
 

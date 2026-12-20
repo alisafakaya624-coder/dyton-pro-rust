@@ -233,7 +233,7 @@ fn draw_text_table_1to1(
         if shadow {
             for &[sx, sy, sw, sq] in &spans[s_start..s_end] {
                 let q = (sq as usize).min(15);
-                if q <= 2 {
+                if q <= 3 {
                     continue;
                 }
                 let rx = gx + (sx as f32 - PAD_X) + 1.0;
@@ -245,7 +245,7 @@ fn draw_text_table_1to1(
 
         for &[sx, sy, sw, sq] in &spans[s_start..s_end] {
             let q = (sq as usize).min(15);
-            if q == 0 {
+            if q <= 1 {
                 continue;
             }
             let rx = gx + (sx as f32 - PAD_X);
