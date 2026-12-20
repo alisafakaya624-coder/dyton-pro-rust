@@ -1121,6 +1121,7 @@ pub fn handle_gui_render_post(
     if state.is_enabled("crosshair_plus") {
         draw_crosshair_plus(draw, sw * 0.5, sh * 0.5, state.bps_speed, theme);
     }
+    crate::features::knives::draw_fps_knife_hud(draw, sw, sh, state);
     if state.is_enabled("hit_marker") && state.hit_marker_until_ms > now_ms {
         let remain = (state.hit_marker_until_ms - now_ms) as f32;
         let alpha_t = (remain / 220.0).clamp(0.0, 1.0);

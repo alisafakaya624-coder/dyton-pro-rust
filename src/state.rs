@@ -1474,6 +1474,8 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             ),
             SettingDef::float_opt("scale", "Scale", "3D knife viewmodel scale", 1.0, 0.65, 1.45, 0.05),
             SettingDef::bool_opt("slash_trail", "Slash Trail", "3D blade arc trail on attack", true),
+            SettingDef::bool_opt("fps_hud", "FPS HUD", "CS2/Valorant crosshair & weapon badge", true),
+            SettingDef::bool_opt("use_custom_obj", "Custom .OBJ", "Use external knives/*.obj mesh", false),
             SettingDef::bool_opt("only_sword", "Sword Only", "Show only while holding a sword", false),
         ],
         "criticals" => vec![

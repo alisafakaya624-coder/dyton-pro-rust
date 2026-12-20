@@ -249,6 +249,10 @@ struct KnifeAnimState {
     prev_pitch: f64,
     sway_yaw: f64,
     sway_pitch: f64,
+    strafe_roll: f64,
+    sprint_blend: f64,
+    landing_dip: f64,
+    was_grounded: bool,
     walk_phase: f64,
     initialized: bool,
 }
@@ -301,6 +305,12 @@ pub fn on_client_tick(host: &dyn ClientHost, state: &DytonState) {
     let yaw = cam.as_ref().map(|c| c.yaw as f64).unwrap_or(0.0);
     let pitch = cam.as_ref().map(|c| c.pitch as f64).unwrap_or(0.0);
     let left_down = state.move_state.mouse_left_down && !state.gui.open;
+    let strafe = state.move_state.strafe as f64;
+    let sprinting = state.move_state.sprint && speed > 0.12;
+    let grounded = state
+        .local_server_snapshot
+        .on_ground
+        .unwrap_or_else(|| vel[1].abs() < 0.06);
 
     if let Ok(mut a) = anim().lock() {
         if !a.initialized {
@@ -308,6 +318,7 @@ pub fn on_client_tick(host: &dyn ClientHost, state: &DytonState) {
             a.prev_pitch = pitch;
             a.last_slot = slot;
             a.pullout_start_ms = now;
+            a.was_grounded = grounded;
             a.initialized = true;
             return;
         }
@@ -323,6 +334,18 @@ pub fn on_client_tick(host: &dyn ClientHost, state: &DytonState) {
         }
         a.last_left_down = left_down;
 
+        // Crisp FPS landing dip when hitting ground after a jump!
+        if grounded && !a.was_grounded {
+            a.landing_dip = 1.0;
+        }
+        a.was_grounded = grounded;
+        a.landing_dip *= 0.72;
+
+        // Smooth strafe bank & tactical sprint tilt
+        a.strafe_roll = a.strafe_roll * 0.78 + strafe.clamp(-1.0, 1.0) * 0.22;
+        let sprint_goal = if sprinting { 1.0 } else { 0.0 };
+        a.sprint_blend = a.sprint_blend * 0.80 + sprint_goal * 0.20;
+
         let mut dy = yaw - a.prev_yaw;
         while dy > 180.0 {
             dy -= 360.0;
@@ -336,7 +359,7 @@ pub fn on_client_tick(host: &dyn ClientHost, state: &DytonState) {
 
         a.sway_yaw = (a.sway_yaw * 0.72 + dy.clamp(-18.0, 18.0) * 0.28).clamp(-14.0, 14.0);
         a.sway_pitch = (a.sway_pitch * 0.72 + dp.clamp(-14.0, 14.0) * 0.28).clamp(-12.0, 12.0);
-        a.walk_phase += (0.08 + speed * 1.45).min(0.65);
+        a.walk_phase += (0.08 + speed * 1.65).min(0.70);
     }
 }
 
@@ -971,8 +994,110 @@ fn build_bayonet(
     }
 }
 
+/// Renders a sleek CS2/Valorant first-person tactical forearm + fingerless carbon glove
+/// gripping the knife handle, plus a left support hand during `F` Inspect!
+fn build_tactical_arm_and_glove(
+    arm_vs: &ViewSpace,
+    inspect_env: f64,
+    quads: &mut Vec<WorldQuad>,
+    lines: &mut Vec<WorldLine>,
+    max_q: usize,
+    max_l: usize,
+) {
+    let sleeve = 0xFF0E_0E11;
+    let glove = 0xFF17_171C;
+    let knuckle = 0xFFF9_7316;
+    let cuff = 0xFF24_242B;
+
+    // 1. Right Forearm Sleeve extending down-back into bottom-right of screen
+    arm_vs.push_box(quads, max_q, -0.028, -0.34, -0.22, 0.036, -0.14, -0.03, sleeve);
+    // Cuff band
+    arm_vs.push_box(quads, max_q, -0.030, -0.15, -0.055, 0.038, -0.125, -0.015, cuff);
+    // 2. Gloved Palm gripping handle
+    arm_vs.push_box(quads, max_q, -0.025, -0.125, -0.036, 0.028, -0.038, 0.022, glove);
+    // Wrapped fingers (4 knuckles) + orange tactical carbon guard strip
+    arm_vs.push_box(quads, max_q, -0.028, -0.105, 0.016, 0.022, -0.044, 0.032, glove);
+    arm_vs.push_box(quads, max_q, -0.029, -0.098, 0.028, 0.023, -0.050, 0.036, knuckle);
+    // Thumb braced on upper spine
+    arm_vs.push_box(quads, max_q, -0.030, -0.052, -0.022, -0.014, -0.018, 0.018, glove);
+    arm_vs.push_line(lines, max_l, [-0.029, -0.140, -0.015], [0.037, -0.140, -0.015], 0xFFF9_7316, 2.0);
+
+    // 3. Left Support Hand rises into bottom-left on `F` Inspect (CS2/Valorant cinematic!)
+    if inspect_env > 0.05 {
+        let ly = -0.32 + inspect_env * 0.14;
+        arm_vs.push_box(quads, max_q, -0.42, ly - 0.12, -0.16, -0.34, ly + 0.02, -0.02, sleeve);
+        arm_vs.push_box(quads, max_q, -0.41, ly + 0.02, -0.04, -0.34, ly + 0.09, 0.02, glove);
+        arm_vs.push_box(quads, max_q, -0.41, ly + 0.04, 0.015, -0.34, ly + 0.08, 0.025, knuckle);
+    }
+}
+
+/// Minimal CS2/Valorant FPS 2D overlay: dynamic 4-tick crosshair + bottom-right weapon badge.
+pub fn draw_fps_knife_hud(
+    draw: &mut dyn mod_api::DrawContext,
+    sw: f32,
+    sh: f32,
+    state: &DytonState,
+) {
+    if !state.is_enabled("knife_vfx") || !state.get_bool("knife_vfx", "fps_hud", true) {
+        return;
+    }
+    use crate::font::StyledDrawExt;
+    use crate::gui_primitives::{draw_rounded_border, draw_rounded_rect};
+
+    let (slash_boost, inspecting) = anim()
+        .lock()
+        .map(|a| {
+            let now = state.last_cam_ms;
+            let sb = if a.slash_start_ms > 0 && now >= a.slash_start_ms && now - a.slash_start_ms < 260 {
+                (1.0 - (now - a.slash_start_ms) as f32 / 260.0) * 6.0
+            } else {
+                0.0
+            };
+            let insp = a.inspect_start_ms > 0 && now >= a.inspect_start_ms && now - a.inspect_start_ms < 2100;
+            (sb, insp)
+        })
+        .unwrap_or((0.0, false));
+
+    // 1. Crisp CS2/Valorant 4-tick dynamic crosshair (pure white + 1px matte black outline)
+    let cx = (sw * 0.5).round();
+    let cy = (sh * 0.5).round();
+    let gap = (3.5 + (state.bps_speed as f32 * 0.45).clamp(0.0, 5.5) + slash_boost).round();
+    let len = 5.0_f32;
+    let th = 1.5_f32;
+    let ticks = [
+        [cx - th * 0.5, cy - gap - len, th, len],
+        [cx - th * 0.5, cy + gap, th, len],
+        [cx - gap - len, cy - th * 0.5, len, th],
+        [cx + gap, cy - th * 0.5, len, th],
+    ];
+    for [rx, ry, rw, rh] in ticks {
+        draw.fill([rx - 1.0, ry - 1.0, rw + 2.0, rh + 2.0], 0xD000_0000);
+        draw.fill([rx, ry, rw, rh], 0xFFFF_FFFF);
+    }
+    // Center dot (orange when inspecting, crisp white otherwise)
+    draw.fill([cx - 1.5, cy - 1.5, 3.0, 3.0], 0xD000_0000);
+    draw.fill([cx - 0.75, cy - 0.75, 1.5, 1.5], if inspecting { 0xFFF9_7316 } else { 0xFFFF_FFFF });
+
+    // 2. Minimal flat Black/White/Orange FPS weapon badge (bottom-right)
+    let model_id = state.get_str("knife_vfx", "model", "karambit_fade");
+    let display = model_id.replace('_', " ").to_ascii_uppercase();
+    let sub = if inspecting { "INSPECTING" } else { "[F] INSPECT" };
+    let tw1 = draw.styled_text_width_scaled(&display, 0.86);
+    let tw2 = draw.styled_text_width_scaled(sub, 0.74);
+    let w = tw1.max(tw2) + 24.0;
+    let h = 30.0_f32;
+    let x = (sw - w - 14.0).max(8.0);
+    let y = (sh - h - 14.0).max(8.0);
+    draw_rounded_rect(draw, x, y, w, h, 4.0, 0xE00B_0B0C);
+    draw_rounded_border(draw, x, y, w, h, 4.0, 1.0, 0x36FF_FFFF);
+    // Solid flat orange indicator bar on right edge
+    draw.fill([x + w - 3.0, y + 4.0, 2.0, h - 8.0], 0xFFF9_7316);
+    draw.styled_text_scaled(&display, [x + 9.0, y + 5.0], 0xFFFF_FFFF, 0.86, false);
+    draw.styled_text_scaled(sub, [x + 9.0, y + 17.0], if inspecting { 0xFFF9_7316 } else { 0xFF8E_8E93 }, 0.74, false);
+}
+
 // ============================================================================
-// Primary 3D Render Hook (First-Person Viewmodel + 3D Slash Arc Trail)
+// Primary 3D Render Hook (First-Person FPS Viewmodel + Glove + Slash Trail)
 // ============================================================================
 
 pub fn on_render_level_stage(
@@ -1032,7 +1157,7 @@ pub fn on_render_level_stage(
     let right = norm3(cross3(fwd, world_up));
     let up = norm3(cross3(right, fwd));
 
-    let (inspect_t, pullout_t, slash_t, slash_alt, sway_y, sway_p, walk_ph) = {
+    let (inspect_t, pullout_t, slash_t, slash_alt, sway_y, sway_p, strafe_r, sprint_b, land_dip, walk_ph) = {
         let Ok(a) = anim().lock() else {
             return;
         };
@@ -1054,21 +1179,37 @@ pub fn on_render_level_stage(
         } else {
             None
         };
-        (it, pt, st, a.slash_alt, a.sway_yaw, a.sway_pitch, a.walk_phase)
+        (
+            it,
+            pt,
+            st,
+            a.slash_alt,
+            a.sway_yaw,
+            a.sway_pitch,
+            a.strafe_roll,
+            a.sprint_blend,
+            a.landing_dip,
+            a.walk_phase,
+        )
     };
 
     let t_sec = now as f64 * 0.001;
-    // Base right-hand CS2 viewmodel position in camera space: (right, up, forward)
+    // True CS2 / Valorant FPS right-hand viewmodel framing: closer, angled inward, reactive to strafe/sprint/landing!
     let mut off = [
-        0.24 + (walk_ph).cos() * 0.008 - sway_y * 0.0032,
-        -0.18 + (walk_ph * 2.0).sin() * 0.006 + (t_sec * 2.1).sin() * 0.004 + sway_p * 0.0028,
-        0.44,
+        0.21 + (walk_ph).cos() * 0.009 - sway_y * 0.0036 - sprint_b * 0.04,
+        -0.19 + (walk_ph * 2.0).sin() * 0.007 + (t_sec * 2.1).sin() * 0.004 + sway_p * 0.0030 - land_dip * 0.055 - sprint_b * 0.035,
+        0.37 - sprint_b * 0.02,
     ];
-    let mut rx = 0.22;
-    let mut ry = -0.35;
-    let mut rz = -0.14;
+    let mut rx = 0.28 + sprint_b * 0.32;
+    let mut ry = -0.52 - sprint_b * 0.25;
+    let mut rz = -0.22 - strafe_r * 0.14;
     let mut handle_a = 0.0_f64;
     let mut handle_b = 0.0_f64;
+    let arm_base_off = off;
+    let arm_base_rx = rx;
+    let arm_base_ry = ry;
+    let arm_base_rz = rz;
+    let inspect_env = inspect_t.map(|t| (t * PI).sin()).unwrap_or(0.0);
 
     // 1. Pullout Animation
     if let Some(p) = pullout_t {
@@ -1154,10 +1295,31 @@ pub fn on_render_level_stage(
         scale: user_scale,
     };
 
-    let mut quads = Vec::with_capacity(420);
-    let mut lines = Vec::with_capacity(64);
+    let arm_vs = ViewSpace {
+        origin: cam.position,
+        right,
+        up,
+        fwd,
+        offset: [
+            arm_base_off[0] + (off[0] - arm_base_off[0]) * 0.55,
+            arm_base_off[1] + (off[1] - arm_base_off[1]) * 0.55,
+            arm_base_off[2] + (off[2] - arm_base_off[2]) * 0.55,
+        ],
+        rx: arm_base_rx + (rx - arm_base_rx).clamp(-0.6, 0.6) * 0.35,
+        ry: arm_base_ry + (ry - arm_base_ry).clamp(-0.6, 0.6) * 0.35,
+        rz: arm_base_rz + (rz - arm_base_rz).clamp(-0.6, 0.6) * 0.35,
+        scale: user_scale,
+    };
 
-    if !draw_loaded_obj_if_present(model_id, &vs, spec, &mut quads, max_q) {
+    let mut quads = Vec::with_capacity(420);
+    let mut lines = Vec::with_capacity(96);
+
+    // 1. Tactical FPS Glove & Forearm (always aligned cleanly to the grip!)
+    build_tactical_arm_and_glove(&arm_vs, inspect_env, &mut quads, &mut lines, max_q, max_l);
+
+    // 2. Watertight 3D Knife Mesh (or optional custom .OBJ if `use_custom_obj` enabled)
+    let use_obj = state.get_bool("knife_vfx", "use_custom_obj", false);
+    if !use_obj || !draw_loaded_obj_if_present(model_id, &vs, spec, &mut quads, max_q) {
         match spec.family {
             KnifeFamily::Karambit => build_karambit(&vs, spec, &mut quads, &mut lines, max_q, max_l),
             KnifeFamily::Butterfly => build_butterfly(
