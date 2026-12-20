@@ -553,38 +553,74 @@ fn resolve_resources_dir(ver_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Launches `horizon-client` DIRECTLY — completely bypassing `horizon-launcher`!
+fn primary_instance_id() -> &'static str {
+    let idx = app_state()
+        .lock()
+        .ok()
+        .and_then(|s| s.ui.as_ref().map(|u| (gtk().gtk_combo_box_get_active)(u.combo_inst)))
+        .unwrap_or(0);
+    if idx == 2 {
+        "horizon-m"
+    } else {
+        "horizon"
+    }
+}
+
+/// Launches our pinned DYTON client directly (headless CLI — zero Horizon Launcher GUI window!),
+/// with automatic fallback to raw `horizon-client --resources ...`, streaming live boot logs.
 fn launch_client_direct() {
     let Some((ver, ver_dir)) = resolve_dyton_version() else {
         push_log("ERR", "Pinned native-* surumu bulunamadi.");
         return;
     };
-    let Some(res_dir) = resolve_resources_dir(&ver_dir) else {
-        push_log("ERR", "horizon-resources.json bulunamadi.");
-        return;
-    };
-    let client_bin = ver_dir.join("horizon-client");
+    let inst_id = primary_instance_id();
     let game_dir = primary_launch_instance();
     let home = horizon_home();
+    let launcher_cli = home_dir().join("İndirilenler/horizon-launcher");
+    let use_headless_cli = launcher_cli.is_file();
 
     let mut cmd = if command_exists("gamemoderun") {
         let mut c = Command::new("gamemoderun");
-        c.arg(&client_bin);
+        if use_headless_cli {
+            c.arg(&launcher_cli);
+        } else {
+            c.arg(ver_dir.join("horizon-client"));
+        }
         c
+    } else if use_headless_cli {
+        Command::new(&launcher_cli)
     } else {
-        Command::new(&client_bin)
+        Command::new(ver_dir.join("horizon-client"))
     };
 
-    cmd.current_dir(&ver_dir)
-        .arg("--resources")
-        .arg(&res_dir)
-        .arg("--game-dir")
-        .arg(&game_dir)
-        .arg("--home")
-        .arg(&home)
-        .arg("--control")
-        // AMD Radeon R5 M445 + Dual-Core A9-9425 Turbo Environment
-        .env("DRI_PRIME", "1")
+    if use_headless_cli {
+        // Headless CLI launch: NO Horizon Launcher GUI opens; signs in account + passes --resources automatically!
+        cmd.args([
+            "play",
+            "--instance",
+            inst_id,
+            "--version",
+            &ver,
+            "--arg",
+            "--control",
+        ]);
+    } else {
+        let Some(res_dir) = resolve_resources_dir(&ver_dir) else {
+            push_log("ERR", "horizon-resources.json bulunamadi.");
+            return;
+        };
+        cmd.current_dir(&ver_dir)
+            .arg("--resources")
+            .arg(&res_dir)
+            .arg("--game-dir")
+            .arg(&game_dir)
+            .arg("--home")
+            .arg(&home)
+            .arg("--control");
+    }
+
+    // AMD Radeon R5 M445 + Dual-Core A9-9425 Turbo Environment
+    cmd.env("DRI_PRIME", "1")
         .env("AMD_VULKAN_ICD", "RADV")
         .env("RADV_PERFTEST", "gpl")
         .env("MESA_SHADER_CACHE_DISABLE", "false")
@@ -593,29 +629,34 @@ fn launch_client_direct() {
         .env("RAYON_NUM_THREADS", "2")
         .env("OMP_NUM_THREADS", "2")
         .env("HORIZON_HOME", &home)
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     match cmd.spawn() {
         Ok(mut child) => {
             let pid = child.id();
+            set_busy(false, Some(format!("Oyun baslatiliyor ({ver}, ~15 sn)...")));
             push_log(
                 "LAUNCH",
-                format!(
-                    "Direct launch (launcher yok): {ver} | PID {pid} | {}",
-                    game_dir.display()
-                ),
+                format!("Baslatildi: {ver} | instance={inst_id} | PID {pid} (kaynaklar yukleniyor...)"),
             );
+            if let Some(stdout) = child.stdout.take() {
+                std::thread::spawn(move || {
+                    let reader = BufReader::new(stdout);
+                    for line in reader.lines().map_while(Result::ok) {
+                        let t = line.trim();
+                        if !t.is_empty() {
+                            push_log("CLIENT", t);
+                        }
+                    }
+                });
+            }
             if let Some(stderr) = child.stderr.take() {
                 std::thread::spawn(move || {
                     let reader = BufReader::new(stderr);
                     for line in reader.lines().map_while(Result::ok) {
                         let t = line.trim();
-                        if t.contains("crash")
-                            || t.contains("missing")
-                            || t.contains("ERROR")
-                            || t.contains("DYTON")
-                        {
+                        if !t.is_empty() && !t.contains("ALSA") && !t.contains("JackShm") && !t.contains("jack server") {
                             push_log("CLIENT", t);
                         }
                     }
@@ -623,7 +664,7 @@ fn launch_client_direct() {
             }
         }
         Err(e) => {
-            push_log("ERR", format!("horizon-client baslatilamadi: {e}"));
+            push_log("ERR", format!("Oyun baslatilamadi: {e}"));
         }
     }
 }
