@@ -14,6 +14,7 @@ pub mod font;
 pub mod gui;
 pub mod gui_primitives;
 pub mod hot_reload;
+pub mod hotswap_loader;
 pub mod icons;
 pub mod math;
 pub mod state;
@@ -194,18 +195,239 @@ fn flush_pending_screen_action(host: &mut dyn ClientHost, action: Option<bool>) 
     }));
 }
 
-/// Horizon 26.3 Native Mod entrypoint.
-pub struct DytonMod;
+/// Real DYTON PRO+ Hooks implementation (used both as builtin fallback and inside hot-swapped `.so` payloads).
+pub struct DytonInner;
 
-impl Default for DytonMod {
+impl Default for DytonInner {
     fn default() -> Self {
         let _ = global_state();
         Self
     }
 }
 
+/// C-ABI entrypoints exported by `libdyton_pro.so` for zero-restart Linux `dlopen`/`dlclose` hot-swap.
+#[unsafe(no_mangle)]
+pub extern "C" fn dyton_hotswap_abi_version() -> u32 {
+    hotswap_loader::DYTON_HOTSWAP_ABI_VERSION
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dyton_hotswap_create() -> *mut Box<dyn hotswap_loader::DynHooks> {
+    let boxed: Box<dyn hotswap_loader::DynHooks> = Box::new(DytonInner::default());
+    Box::into_raw(Box::new(boxed))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dyton_hotswap_prepare_unload() {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // Persist live module toggles/settings before unloading this `.so`.
+        if let Ok(st) = global_state().read() {
+            let _ = config::save_to_disk(&st);
+        }
+        // Stop `.so`-owned background threads so `dlclose` never unmaps active code pages.
+        features::audio_reactive::sync_enabled(false);
+        features::discord_rpc::sync_state(false, 0, 0);
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dyton_hotswap_destroy(ptr: *mut Box<dyn hotswap_loader::DynHooks>) {
+    if !ptr.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+            let _ = Box::from_raw(ptr);
+        }));
+    }
+}
+
+/// Horizon 26.3 Native Mod Host Loader Stub — delegates all hooks to the active
+/// hot-swapped `libdyton_pro_gen<N>.so` (or builtin `DytonInner` until swapped).
+pub struct DytonMod {
+    builtin: DytonInner,
+}
+
+impl Default for DytonMod {
+    fn default() -> Self {
+        hotswap_loader::init();
+        Self {
+            builtin: DytonInner::default(),
+        }
+    }
+}
+
 #[mod_api::horizon_mod]
 impl Hooks for DytonMod {
+    fn server_started(&self, host: &mut dyn ServerHost, event: &mut ServerStartedEvent) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.server_started(host, event));
+    }
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.server_tick(host, event));
+    }
+    fn client_tick_pre(&self, host: &mut dyn ClientHost, event: &mut ClientTickPreEvent) {
+        hotswap_loader::poll_command(host.millis());
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.client_tick_pre(host, event));
+    }
+    fn player_tick_post(&self, side: HostSide<'_>, event: &mut PlayerTickPostEvent) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.player_tick_post(side, event));
+    }
+    fn movement_input(&self, host: &dyn ClientHost, event: &mut MovementInputEvent) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.movement_input(host, event));
+    }
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.input_key(host, event));
+    }
+    fn mouse_button_pre(&self, host: &mut dyn ClientHost, event: &mut MouseButtonPreEvent) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.mouse_button_pre(host, event)
+        })
+    }
+    fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut MouseScrollingEvent) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.mouse_scrolling(host, event)
+        })
+    }
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        hotswap_loader::poll_command(host.millis());
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.screen_render_post(host, event));
+    }
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.screen_mouse_scrolled_pre(host, event)
+        })
+    }
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.screen_key_pressed_pre(host, event)
+        })
+    }
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.screen_char_typed_pre(host, event)
+        })
+    }
+    fn screen_opening(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenOpeningEvent<'_>,
+    ) -> Option<ScreenOpening> {
+        hotswap_loader::with_active_hooks(&self.builtin, None, |h| h.screen_opening(host, event))
+    }
+    fn screen_closing(&self, host: &dyn ClientHost, event: &mut ScreenClosingEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.screen_closing(host, event));
+    }
+    fn gui_render_post(&self, host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.gui_render_post(host, event));
+    }
+    fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.render_level_stage(host, event));
+    }
+    fn compute_fov(&self, host: &dyn ClientHost, event: &mut ComputeFovEvent) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.compute_fov(host, event));
+    }
+    fn compute_fog_color(&self, host: &dyn ClientHost, event: &mut ComputeFogColorEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.compute_fog_color(host, event));
+    }
+    fn render_fog(&self, host: &dyn ClientHost, event: &mut RenderFogEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.render_fog(host, event));
+    }
+    fn camera_submersion(&self, host: &dyn ClientHost, event: &mut CameraSubmersionEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.camera_submersion(host, event));
+    }
+    fn camera_distance(&self, host: &dyn ClientHost, event: &mut CameraDistanceEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.camera_distance(host, event));
+    }
+    fn camera_pose(&self, host: &dyn ClientHost, event: &mut CameraPoseEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.camera_pose(host, event));
+    }
+    fn tick_target_millis(&self, host: &dyn ClientHost, event: &mut TickTargetMillisEvent) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.tick_target_millis(host, event));
+    }
+    fn client_chat(&self, host: &mut dyn ClientHost, event: &mut ClientChatEvent<'_>) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.client_chat(host, event)
+        })
+    }
+    fn command(&self, host: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| h.command(host, event))
+    }
+    fn client_attack_target(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ClientAttackTargetEvent<'_>,
+    ) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.client_attack_target(host, event)
+        })
+    }
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.attack_entity(host, event)
+        })
+    }
+    fn living_knockback(
+        &self,
+        host: &mut dyn LevelRandomHost,
+        event: &mut LivingKnockbackEvent<'_>,
+    ) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.living_knockback(host, event)
+        })
+    }
+    fn explosion_knockback(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut ExplosionKnockbackEvent<'_>,
+    ) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| {
+            h.explosion_knockback(host, event)
+        });
+    }
+    fn critical_hit(&self, host: &mut dyn ServerHost, event: &mut CriticalHitEvent<'_>) {
+        hotswap_loader::with_active_hooks(&self.builtin, (), |h| h.critical_hit(host, event));
+    }
+    fn living_fall(&self, ctx: &dyn LoopContext, event: &mut LivingFallEvent<'_>) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.living_fall(ctx, event)
+        })
+    }
+    fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.living_death(host, event)
+        })
+    }
+    fn player_break_speed(&self, side: HostSide<'_>, event: &mut PlayerBreakSpeedEvent) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.player_break_speed(side, event)
+        })
+    }
+    fn food_level_changed(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut FoodLevelChangedEvent<'_>,
+    ) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.food_level_changed(host, event)
+        })
+    }
+    fn weather_change(&self, host: &mut dyn ServerHost, event: &mut WeatherChangeEvent<'_>) -> Flow {
+        hotswap_loader::with_active_hooks(&self.builtin, Flow::Continue, |h| {
+            h.weather_change(host, event)
+        })
+    }
+}
+
+impl hotswap_loader::DynHooks for DytonInner {
     fn server_started(&self, _host: &mut dyn ServerHost, _event: &mut ServerStartedEvent) {
         let (active, total) = with_state_try_read("server_started", (0, 132), |s| {
             (s.enabled_count(), s.modules.len())
