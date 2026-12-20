@@ -1158,7 +1158,10 @@ pub fn on_render_level_stage(
         || state.is_enabled("mob_esp")
         || state.is_enabled("item_esp")
         || state.is_enabled("tracers")
-        || state.is_enabled("hitboxes");
+        || state.is_enabled("hitboxes")
+        || (state.is_enabled("weather_control")
+            && !state.is_enabled("no_weather")
+            && state.get_str("weather_control", "weather", "clear") != "clear");
     if !any_vfx {
         return;
     }
@@ -1706,11 +1709,103 @@ pub fn on_render_level_stage(
         });
     }
 
+    if state.is_enabled("weather_control") && !state.is_enabled("no_weather") {
+        let wm = state.get_str("weather_control", "weather", "clear");
+        if wm != "clear" {
+            render_client_weather_3d(&mut lines, cam_pos, t_sec, wm, max_lines);
+        }
+    }
+
     if !quads.is_empty() {
         let _ = event.draw.quads(&quads);
     }
     if !lines.is_empty() {
         let _ = event.draw.lines(&lines);
+    }
+}
+
+/// Pure client-side 3D falling rain, storm lightning, or drifting snow around the camera.
+/// Works 100% on multiplayer servers without requiring server-side weather permissions.
+fn render_client_weather_3d(
+    lines: &mut Vec<WorldLine>,
+    cam_pos: [f64; 3],
+    t_sec: f64,
+    mode: &str,
+    max_lines: usize,
+) {
+    let is_snow = mode == "snow";
+    let is_thunder = mode == "thunder";
+    let count = if is_thunder { 220 } else if is_snow { 150 } else { 180 };
+    let fall_speed = if is_snow { 2.6 } else if is_thunder { 24.0 } else { 18.0 };
+    let streak_len = if is_snow { 0.14 } else if is_thunder { 1.15 } else { 0.85 };
+    let wind_x = if is_thunder { 2.4 } else if is_snow { 0.6 } else { 1.1 };
+    let col = if is_snow {
+        0xD8F8_FAFC
+    } else if is_thunder {
+        0xB893_C5FD
+    } else {
+        0xA860_A5FA
+    };
+
+    let height_span = 22.0_f64;
+    let base_y = cam_pos[1] - 6.0;
+
+    for i in 0..count {
+        if lines.len() >= max_lines {
+            break;
+        }
+        let fi = i as f64;
+        // Deterministic quasi-random cylinder distribution (2.2m .. 15.5m from camera)
+        let h1 = (fi * 0.6180339887).fract();
+        let h2 = (fi * 0.3819660113).fract();
+        let h3 = (fi * 0.7548776662).fract();
+        let radius = 2.2 + h1.sqrt() * 13.5;
+        let angle = h2 * std::f64::consts::TAU;
+        let phase = (h3 + (t_sec * fall_speed / height_span)).fract();
+        let y = base_y + (1.0 - phase) * height_span;
+        let drift_x = if is_snow {
+            (t_sec * 1.4 + fi * 0.9).sin() * 0.45
+        } else {
+            wind_x * (1.0 - phase) * 0.35
+        };
+        let x = cam_pos[0] + radius * angle.cos() + drift_x;
+        let z = cam_pos[2] + radius * angle.sin();
+        let p0 = [x, y, z];
+        let p1 = [
+            x - if is_snow { 0.04 } else { wind_x * 0.05 },
+            y + streak_len,
+            z,
+        ];
+        push_line(lines, max_lines, p0, p1, col, if is_snow { 2.2 } else { 1.35 }, WorldDepth::Tested);
+    }
+
+    // Periodic 3D forked lightning bolt on `thunder`
+    if is_thunder {
+        let cycle = (t_sec * 0.28).fract();
+        if cycle < 0.09 {
+            let seed = (t_sec * 0.28).floor();
+            let az = (seed * 2.399963).rem_euclid(std::f64::consts::TAU);
+            let dist = 34.0 + ((seed * 0.618).fract()) * 22.0;
+            let mut bx = cam_pos[0] + dist * az.cos();
+            let mut bz = cam_pos[2] + dist * az.sin();
+            let top_y = cam_pos[1] + 46.0;
+            let bot_y = cam_pos[1] - 4.0;
+            let segs = 10usize;
+            for s in 0..segs {
+                if lines.len() >= max_lines {
+                    break;
+                }
+                let t0 = s as f64 / segs as f64;
+                let t1 = (s + 1) as f64 / segs as f64;
+                let y0 = top_y + (bot_y - top_y) * t0;
+                let y1 = top_y + (bot_y - top_y) * t1;
+                let nx = bx + ((seed * 7.1 + s as f64 * 3.7).sin()) * 2.4;
+                let nz = bz + ((seed * 5.3 + s as f64 * 4.1).cos()) * 2.4;
+                push_line(lines, max_lines, [bx, y0, bz], [nx, y1, nz], 0xFFF0_F9FF, 3.2, WorldDepth::Tested);
+                bx = nx;
+                bz = nz;
+            }
+        }
     }
 }
 

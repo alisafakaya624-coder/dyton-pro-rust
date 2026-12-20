@@ -2274,6 +2274,22 @@ pub fn handle_compute_fog_color(
         CACHED_FOG_G.store(rgb[1].to_bits(), Ordering::Relaxed);
         CACHED_FOG_B.store(rgb[2].to_bits(), Ordering::Relaxed);
         CACHED_FOG_ACTIVE.store(true, Ordering::Relaxed);
+    } else if state.is_enabled("weather_control") && !state.is_enabled("no_weather") {
+        let rgb = match state.get_str("weather_control", "weather", "clear") {
+            "rain" => Some([0.38_f32, 0.48_f32, 0.62_f32]),
+            "thunder" => Some([0.16_f32, 0.20_f32, 0.28_f32]),
+            "snow" => Some([0.78_f32, 0.84_f32, 0.92_f32]),
+            _ => None,
+        };
+        if let Some(rgb) = rgb {
+            *event.rgb = rgb;
+            CACHED_FOG_R.store(rgb[0].to_bits(), Ordering::Relaxed);
+            CACHED_FOG_G.store(rgb[1].to_bits(), Ordering::Relaxed);
+            CACHED_FOG_B.store(rgb[2].to_bits(), Ordering::Relaxed);
+            CACHED_FOG_ACTIVE.store(true, Ordering::Relaxed);
+        } else {
+            CACHED_FOG_ACTIVE.store(false, Ordering::Relaxed);
+        }
     } else {
         CACHED_FOG_ACTIVE.store(false, Ordering::Relaxed);
     }
@@ -2290,7 +2306,14 @@ pub fn handle_render_fog(
         return;
     }
 
+    let weather_mode = if state.is_enabled("weather_control") && !state.is_enabled("no_weather") {
+        Some(state.get_str("weather_control", "weather", "clear"))
+    } else {
+        None
+    };
+
     let clear_fog = state.is_enabled("no_weather")
+        || matches!(weather_mode, Some("clear"))
         || state.is_enabled("custom_sky")
         || (state.is_enabled("fullbright") && state.get_bool("fullbright", "clear_fog", true));
 
@@ -2308,6 +2331,25 @@ pub fn handle_render_fog(
         event.fog.render_distance_end = event.fog.render_distance_end.max(far_push);
         event.fog.sky_end = event.fog.sky_end.max(far_push);
         event.fog.cloud_end = event.fog.cloud_end.max(far_push);
+    } else if let Some(wm) = weather_mode {
+        match wm {
+            "rain" => {
+                event.fog.environmental_start = event.fog.environmental_start.min(18.0);
+                event.fog.environmental_end = event.fog.environmental_end.min(96.0);
+                event.fog.sky_end = event.fog.sky_end.min(112.0);
+            }
+            "thunder" => {
+                event.fog.environmental_start = event.fog.environmental_start.min(12.0);
+                event.fog.environmental_end = event.fog.environmental_end.min(72.0);
+                event.fog.sky_end = event.fog.sky_end.min(88.0);
+            }
+            "snow" => {
+                event.fog.environmental_start = event.fog.environmental_start.min(16.0);
+                event.fog.environmental_end = event.fog.environmental_end.min(84.0);
+                event.fog.sky_end = event.fog.sky_end.min(100.0);
+            }
+            _ => {}
+        }
     }
 
     if state.is_enabled("world_theme") {
@@ -2325,6 +2367,18 @@ pub fn handle_render_fog(
         event.fog.color[0] = r;
         event.fog.color[1] = g;
         event.fog.color[2] = b;
+    } else if let Some(wm) = weather_mode {
+        let rgb = match wm {
+            "rain" => Some([0.38_f32, 0.48_f32, 0.62_f32]),
+            "thunder" => Some([0.16_f32, 0.20_f32, 0.28_f32]),
+            "snow" => Some([0.78_f32, 0.84_f32, 0.92_f32]),
+            _ => None,
+        };
+        if let Some([r, g, b]) = rgb {
+            event.fog.color[0] = r;
+            event.fog.color[1] = g;
+            event.fog.color[2] = b;
+        }
     }
 }
 

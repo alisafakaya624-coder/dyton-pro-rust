@@ -1312,7 +1312,7 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
                 ("block_esp", "BlockESP", "Seçili blok türlerini 3B çerçeve ile gösterir", false),
                 ("structure_esp", "StructureESP", "Spawner ve önemli yapı bloklarını işaretler", false),
                 ("time_changer", "TimeChanger", "Dünya saatini (gündüz/gece) sabitler", false),
-                ("weather_control", "Weather", "Dünya hava durumunu (açık/yağmur/fırtına) ayarlar", false),
+                ("weather_control", "Weather", "Client-side weather (clear/rain/thunder/snow)", false),
                 ("auto_farm", "AutoFarm", "Olgun ekinleri hasat eder", false),
                 ("auto_mine", "AutoMine", "Öndeki blokları otomatik kazar", false),
                 ("liquid_interact", "LiquidPlace", "Sıvı yüzeylerini hedeflenebilir yapar", false),
@@ -1504,7 +1504,7 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             SettingDef::int_opt("time", "Time", "World time ticks", 6000, 0, 24000, 1000),
         ],
         "weather_control" => vec![
-            SettingDef::enum_opt("weather", "Weather", "Target weather", "clear", &["clear", "rain", "thunder"]),
+            SettingDef::enum_opt("weather", "Weather", "Client-side weather", "clear", &["clear", "rain", "thunder", "snow"]),
         ],
         "timer" => vec![
             SettingDef::float_opt("speed", "Speed", "Tick speed multiplier", 1.25, 0.5, 3.0, 0.25),
