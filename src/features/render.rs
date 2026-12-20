@@ -4086,14 +4086,15 @@ fn draw_armor_hud(
     if equipped == 0 {
         return;
     }
-    let icon_sz = 13.0_f32;
-    let gap = 4.0_f32;
+    let icon_sz = 20.0_f32;
+    let gap = 6.0_f32;
     let count_txt = format!("{equipped}/4");
-    let cw = draw.styled_text_width_scaled(&count_txt, 0.78);
-    let w = 8.0 + 4.0 * icon_sz + 3.0 * gap + 8.0 + cw + 7.0;
-    let h = 21.0_f32;
-    let x = (sw * 0.5 - w * 0.5).max(8.0);
-    let y = (sh - 56.0).max(24.0);
+    let cw = draw.styled_text_width_scaled(&count_txt, 0.96);
+    let w = 10.0 + 4.0 * icon_sz + 3.0 * gap + 10.0 + cw + 10.0;
+    let h = 32.0_f32;
+    let _ = sh;
+    let x = (sw - w - 12.0).max(8.0);
+    let y = 12.0_f32;
     draw_hud_card(
         draw,
         x,
@@ -4105,14 +4106,16 @@ fn draw_armor_hud(
         prism_time + 0.4,
         prism_intensity,
     );
-    let mut ix = x + 7.0;
+    let mut ix = x + 9.0;
     for (idx, item_id) in ids.iter().enumerate() {
-        draw_gear_pixel_icon(draw, ix, y + (h - icon_sz) * 0.5, icon_sz, idx, item_id);
+        let slot_y = y + (h - icon_sz) * 0.5;
+        draw_rounded_rect(draw, ix - 2.0, slot_y - 2.0, icon_sz + 4.0, icon_sz + 4.0, 4.0, 0x3800_0000);
+        draw_gear_pixel_icon(draw, ix, slot_y, icon_sz, idx, item_id);
         ix += icon_sz + gap;
     }
-    draw.fill([ix + 1.0, y + 4.0, 1.0, h - 8.0], 0x22FF_FFFF);
-    let count_col = if equipped == 4 { 0xFF4A_DE80 } else { 0xFFFA_CC15 };
-    draw.styled_text_scaled(&count_txt, [ix + 6.0, y + 6.0], count_col, 0.78, false);
+    draw.fill([ix + 1.0, y + 6.0, 1.0, h - 12.0], 0x2AFF_FFFF);
+    let count_col = if equipped == 4 { 0xFF4A_DE80 } else { 0xFFF9_7316 };
+    draw.styled_text_scaled(&count_txt, [ix + 8.0, y + 10.0], count_col, 0.96, false);
 }
 
 fn draw_crosshair_plus(
