@@ -10,12 +10,16 @@
 //! - **5 Bayonets:** `bayonet_m9_crimson`, `bayonet_m9_doppler`, `bayonet_autotronic`, `bayonet_lore`, `bayonet_tactical`
 //!   -> Serrated sawback M9 / Autotronic / Tactical silhouettes with CS2 palm-toss 360° flip inspect (`F`).
 
+use crate::config;
 use crate::state::DytonState;
 use mod_api::{
     CameraType, ClientHost, EquipmentSlot, RenderLevelStage, RenderLevelStageEvent, WorldDepth,
     WorldLine, WorldQuad,
 };
+use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 pub const KNIFE_MODELS: [&str; 15] = [
@@ -594,6 +598,177 @@ impl ViewSpace {
 }
 
 // ============================================================================
+// Pure-Rust Wavefront .OBJ 3D Model Loader & Cache (~/.local/share/horizon/knives/)
+// ============================================================================
+
+struct ObjFace {
+    pts: [[f64; 3]; 4],
+    t_along: f64, // 0.0 (handle) .. 1.0 (blade tip) for skin coloring
+}
+
+struct LoadedObjMesh {
+    faces: Vec<ObjFace>,
+}
+
+static OBJ_CACHE: OnceLock<Mutex<HashMap<String, Option<LoadedObjMesh>>>> = OnceLock::new();
+
+fn obj_cache() -> &'static Mutex<HashMap<String, Option<LoadedObjMesh>>> {
+    OBJ_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn knives_dir() -> PathBuf {
+    let cfg = config::default_config_path();
+    cfg.parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.join("knives"))
+        .unwrap_or_else(|| PathBuf::from("knives"))
+}
+
+fn parse_obj_index(tok: &str, v_len: usize) -> Option<usize> {
+    let raw = tok.split('/').next()?.trim();
+    let idx: isize = raw.parse().ok()?;
+    if idx > 0 {
+        let u = (idx - 1) as usize;
+        (u < v_len).then_some(u)
+    } else if idx < 0 {
+        let u = (v_len as isize + idx) as usize;
+        (u < v_len).then_some(u)
+    } else {
+        None
+    }
+}
+
+fn parse_obj_mesh(raw: &str, max_faces: usize) -> Option<LoadedObjMesh> {
+    let mut verts: Vec<[f64; 3]> = Vec::with_capacity(1024);
+    let mut raw_faces: Vec<[usize; 4]> = Vec::with_capacity(1024);
+
+    for line in raw.lines() {
+        let l = line.trim();
+        if let Some(rest) = l.strip_prefix("v ") {
+            let mut it = rest.split_whitespace();
+            let (Some(x), Some(y), Some(z)) = (it.next(), it.next(), it.next()) else {
+                continue;
+            };
+            if let (Ok(x), Ok(y), Ok(z)) = (x.parse::<f64>(), y.parse::<f64>(), z.parse::<f64>()) {
+                if x.is_finite() && y.is_finite() && z.is_finite() {
+                    verts.push([x, y, z]);
+                }
+            }
+        } else if let Some(rest) = l.strip_prefix("f ") {
+            let idxs: Vec<usize> = rest
+                .split_whitespace()
+                .filter_map(|t| parse_obj_index(t, verts.len()))
+                .collect();
+            if idxs.len() == 3 {
+                raw_faces.push([idxs[0], idxs[1], idxs[2], idxs[2]]);
+            } else if idxs.len() >= 4 {
+                // Fan triangulate / quad
+                raw_faces.push([idxs[0], idxs[1], idxs[2], idxs[3]]);
+                for k in 4..idxs.len() {
+                    raw_faces.push([idxs[0], idxs[k - 1], idxs[k], idxs[k]]);
+                }
+            }
+        }
+    }
+
+    if verts.len() < 4 || raw_faces.is_empty() {
+        return None;
+    }
+
+    // Compute bounding box to auto-center, auto-orient longest axis to +Y, and scale to 0.34m
+    let mut min_v = [f64::INFINITY; 3];
+    let mut max_v = [f64::NEG_INFINITY; 3];
+    for &v in &verts {
+        for ax in 0..3 {
+            min_v[ax] = min_v[ax].min(v[ax]);
+            max_v[ax] = max_v[ax].max(v[ax]);
+        }
+    }
+    let ext = [max_v[0] - min_v[0], max_v[1] - min_v[1], max_v[2] - min_v[2]];
+    let max_ext = ext[0].max(ext[1]).max(ext[2]);
+    if !max_ext.is_finite() || max_ext < 1e-6 {
+        return None;
+    }
+    let center = [
+        (min_v[0] + max_v[0]) * 0.5,
+        (min_v[1] + max_v[1]) * 0.5,
+        (min_v[2] + max_v[2]) * 0.5,
+    ];
+    let scale = 0.34 / max_ext;
+
+    // Identify longest axis (blade length -> +Y) and thinnest axis (blade thickness -> X)
+    let mut axes = [0usize, 1, 2];
+    axes.sort_by(|&a, &b| ext[a].partial_cmp(&ext[b]).unwrap_or(std::cmp::Ordering::Equal));
+    let thin_ax = axes[0]; // -> local X
+    let mid_ax = axes[1];  // -> local Z (blade width)
+    let long_ax = axes[2]; // -> local Y (blade length)
+
+    let norm_verts: Vec<[f64; 3]> = verts
+        .iter()
+        .map(|&v| {
+            let d = [v[0] - center[0], v[1] - center[1], v[2] - center[2]];
+            [d[thin_ax] * scale, d[long_ax] * scale, d[mid_ax] * scale]
+        })
+        .collect();
+
+    let step = (raw_faces.len() / max_faces.max(64)).max(1);
+    let mut faces = Vec::with_capacity(raw_faces.len().min(max_faces + 16));
+    for (idx, &[a, b, c, d]) in raw_faces.iter().enumerate() {
+        if step > 1 && idx % step != 0 {
+            continue;
+        }
+        let pts = [norm_verts[a], norm_verts[b], norm_verts[c], norm_verts[d]];
+        let avg_y = (pts[0][1] + pts[1][1] + pts[2][1] + pts[3][1]) * 0.25;
+        let t_along = ((avg_y + 0.17) / 0.34).clamp(0.0, 1.0);
+        faces.push(ObjFace { pts, t_along });
+        if faces.len() >= max_faces {
+            break;
+        }
+    }
+
+    if faces.is_empty() {
+        None
+    } else {
+        Some(LoadedObjMesh { faces })
+    }
+}
+
+fn draw_loaded_obj_if_present(
+    model_id: &str,
+    vs: &ViewSpace,
+    spec: KnifeSpec,
+    quads: &mut Vec<WorldQuad>,
+    max_q: usize,
+) -> bool {
+    let Ok(mut cache) = obj_cache().lock() else {
+        return false;
+    };
+    let entry = cache.entry(model_id.to_string()).or_insert_with(|| {
+        let path = knives_dir().join(format!("{model_id}.obj"));
+        let raw = fs::read_to_string(&path).ok()?;
+        parse_obj_mesh(&raw, 420)
+    });
+    let Some(mesh) = entry.as_ref() else {
+        return false;
+    };
+    for face in &mesh.faces {
+        if quads.len() >= max_q {
+            break;
+        }
+        let col = if face.t_along < 0.34 {
+            spec.handle_col
+        } else if face.t_along < 0.40 {
+            spec.guard_col
+        } else {
+            let bt = ((face.t_along - 0.40) / 0.60).clamp(0.0, 1.0);
+            lerp_argb(spec.blade_base, spec.blade_tip, bt)
+        };
+        vs.push_quad(quads, max_q, face.pts, col);
+    }
+    true
+}
+
+// ============================================================================
 // Geometry Builders: 5 Karambits, 5 Butterfly Knives, 5 Bayonets
 // ============================================================================
 
@@ -833,7 +1008,7 @@ pub fn on_render_level_stage(
         return;
     };
     let usage = event.draw.usage();
-    let max_q = usage.quad_capacity.saturating_sub(usage.quads).min(360) as usize;
+    let max_q = usage.quad_capacity.saturating_sub(usage.quads).min(460) as usize;
     let max_l = usage.line_capacity.saturating_sub(usage.lines).min(180) as usize;
     if max_q < 40 {
         return;
@@ -979,15 +1154,17 @@ pub fn on_render_level_stage(
         scale: user_scale,
     };
 
-    let mut quads = Vec::with_capacity(140);
+    let mut quads = Vec::with_capacity(420);
     let mut lines = Vec::with_capacity(64);
 
-    match spec.family {
-        KnifeFamily::Karambit => build_karambit(&vs, spec, &mut quads, &mut lines, max_q, max_l),
-        KnifeFamily::Butterfly => build_butterfly(
-            &vs, spec, handle_a, handle_b, &mut quads, &mut lines, max_q, max_l,
-        ),
-        KnifeFamily::Bayonet => build_bayonet(&vs, spec, &mut quads, &mut lines, max_q, max_l),
+    if !draw_loaded_obj_if_present(model_id, &vs, spec, &mut quads, max_q) {
+        match spec.family {
+            KnifeFamily::Karambit => build_karambit(&vs, spec, &mut quads, &mut lines, max_q, max_l),
+            KnifeFamily::Butterfly => build_butterfly(
+                &vs, spec, handle_a, handle_b, &mut quads, &mut lines, max_q, max_l,
+            ),
+            KnifeFamily::Bayonet => build_bayonet(&vs, spec, &mut quads, &mut lines, max_q, max_l),
+        }
     }
 
     // 4. Crisp 3D Slash Arc Trail during Attack!
