@@ -167,14 +167,46 @@ fn draw_rounded_rect_with_segs(
 }
 
 // ============================================================================
-// 1. Analytical 2D SDF Anti-Aliased Rounded Rectangles & Gradients
+// 1. Ultra-Fast Anti-Aliased Rounded Rectangles & Gradients
 // ============================================================================
 
-/// Internal 2D SDF exact-coverage horizontal-row rasterizer for filled rounded rects & vertical gradients.
-/// Produces mathematically smooth Skia/Figma-grade anti-aliased curves on non-MSAA framebuffers
-/// with zero stair-stepping and zero polygon overlap seams.
-#[allow(clippy::too_many_arguments)]
-fn draw_rounded_rect_sdf(
+/// Draws a smooth anti-aliased rounded rectangle using fast trapezoidal `quad` corner strips
+/// plus a single `0.5px` subpixel outer feather ring (zero 1x1 pixel loops, full 60+ FPS).
+pub fn draw_rounded_rect(
+    draw: &mut dyn DrawContext,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    argb: u32,
+) {
+    let r = if radius.is_finite() {
+        radius.max(0.0).min(w * 0.5).min(h * 0.5)
+    } else {
+        0.0
+    };
+    let segs = corner_segments(r);
+    let a = (argb >> 24) & 0xFF;
+    if r >= 2.5 && a >= 48 && w >= 12.0 && h >= 12.0 {
+        let aa_col = with_alpha(argb, ((a as f32) * 0.30).round().clamp(4.0, 80.0) as u8);
+        draw_rounded_border_segs(
+            draw,
+            x - 0.45,
+            y - 0.45,
+            w + 0.9,
+            h + 0.9,
+            r + 0.45,
+            0.55,
+            aa_col,
+            segs.min(8),
+        );
+    }
+    draw_rounded_rect_with_segs(draw, x, y, w, h, r, argb, segs);
+}
+
+/// Draws a vertical gradient inside a smooth rounded rectangle using fast `quad` corner strips.
+pub fn draw_rounded_rect_gradient(
     draw: &mut dyn DrawContext,
     x: f32,
     y: f32,
@@ -190,147 +222,80 @@ fn draw_rounded_rect_sdf(
     if (top_argb >> 24) == 0 && (bot_argb >> 24) == 0 {
         return;
     }
-
-    let x0 = x.round();
-    let y0 = y.round();
-    let x1 = (x + w).round();
-    let y1 = (y + h).round();
-    let rw = x1 - x0;
-    let rh = y1 - y0;
-    if rw < 1.0 || rh < 1.0 {
-        return;
-    }
-
     let r = if radius.is_finite() {
-        radius.max(0.0).min(rw * 0.5).min(rh * 0.5)
+        radius.max(0.0).min(w * 0.5).min(h * 0.5)
     } else {
         0.0
     };
     if r < 0.75 {
-        if top_argb == bot_argb {
-            draw.fill([x0, y0, rw, rh], top_argb);
-        } else {
-            draw.fill_gradient([x0, y0, rw, rh], top_argb, bot_argb);
-        }
+        draw.fill_gradient([x, y, w, h], top_argb, bot_argb);
         return;
     }
 
-    let r_rows = (r.ceil() as i32).min((rh * 0.5).floor() as i32).max(1);
-    let solid = top_argb == bot_argb;
-
-    for dy in 0..r_rows {
-        let fy = dy as f32;
-        let py = fy + 0.5;
-        let dy_c = r - py;
-        let c_top = if solid {
-            top_argb
-        } else {
-            lerp_color(top_argb, bot_argb, (py / rh).clamp(0.0, 1.0))
-        };
-        let c_bot = if solid {
-            top_argb
-        } else {
-            lerp_color(top_argb, bot_argb, ((rh - py) / rh).clamp(0.0, 1.0))
-        };
-
-        let mut solid_dx = r_rows;
-        for dx in 0..r_rows {
-            let px = dx as f32 + 0.5;
-            let dx_c = r - px;
-            let dist = (dx_c * dx_c + dy_c * dy_c).sqrt();
-            let cov = (r - dist + 0.5).clamp(0.0, 1.0);
-            if cov >= 0.985 {
-                solid_dx = dx;
-                break;
-            }
-            if cov > 0.03 {
-                let lx = x0 + dx as f32;
-                let rx = x1 - 1.0 - dx as f32;
-                if (c_top >> 24) != 0 {
-                    let aa = scale_alpha(c_top, cov);
-                    if (aa >> 24) != 0 {
-                        draw.fill([lx, y0 + fy, 1.0, 1.0], aa);
-                        if rx > lx + 0.5 {
-                            draw.fill([rx, y0 + fy, 1.0, 1.0], aa);
-                        }
-                    }
-                }
-                let by = y1 - 1.0 - fy;
-                if by > y0 + fy + 0.5 && (c_bot >> 24) != 0 {
-                    let aa = scale_alpha(c_bot, cov);
-                    if (aa >> 24) != 0 {
-                        draw.fill([lx, by, 1.0, 1.0], aa);
-                        if rx > lx + 0.5 {
-                            draw.fill([rx, by, 1.0, 1.0], aa);
-                        }
-                    }
-                }
-            }
-        }
-
-        let span_x = x0 + solid_dx as f32;
-        let span_w = (rw - 2.0 * solid_dx as f32).max(0.0);
-        if span_w >= 1.0 {
-            if (c_top >> 24) != 0 {
-                draw.fill([span_x, y0 + fy, span_w, 1.0], c_top);
-            }
-            let by = y1 - 1.0 - fy;
-            if by > y0 + fy + 0.5 && (c_bot >> 24) != 0 {
-                draw.fill([span_x, by, span_w, 1.0], c_bot);
-            }
+    let segs = corner_segments(r);
+    for i in 0..segs {
+        let a0 = FRAC_PI_2 * (i as f32 / segs as f32);
+        let a1 = FRAC_PI_2 * ((i + 1) as f32 / segs as f32);
+        let y0 = y + r * (1.0 - a0.cos());
+        let y1 = y + r * (1.0 - a1.cos());
+        let in0 = r * (1.0 - a0.sin());
+        let in1 = r * (1.0 - a1.sin());
+        let t_mid = ((0.5 * (y0 + y1) - y) / h).clamp(0.0, 1.0);
+        let col = lerp_color(top_argb, bot_argb, t_mid);
+        if (col >> 24) != 0 {
+            draw.quad(
+                [
+                    [x + in0, y0],
+                    [x + w - in0, y0],
+                    [x + w - in1, y1],
+                    [x + in1, y1],
+                ],
+                col,
+            );
         }
     }
 
-    let mid_y = y0 + r_rows as f32;
-    let mid_h = (rh - 2.0 * r_rows as f32).max(0.0);
-    if mid_h >= 1.0 {
-        if solid {
-            draw.fill([x0, mid_y, rw, mid_h], top_argb);
-        } else {
-            let t_top = (r_rows as f32 / rh).clamp(0.0, 1.0);
-            let t_bot = ((rh - r_rows as f32) / rh).clamp(0.0, 1.0);
-            draw.fill_gradient(
-                [x0, mid_y, rw, mid_h],
-                lerp_color(top_argb, bot_argb, t_top),
-                lerp_color(top_argb, bot_argb, t_bot),
+    let mid_h = (h - 2.0 * r).max(0.0);
+    if mid_h > 0.001 {
+        let t_top = (r / h).clamp(0.0, 1.0);
+        let t_bot = ((h - r) / h).clamp(0.0, 1.0);
+        draw.fill_gradient(
+            [x, y + r, w, mid_h],
+            lerp_color(top_argb, bot_argb, t_top),
+            lerp_color(top_argb, bot_argb, t_bot),
+        );
+    }
+
+    let by = y + h - r;
+    for i in 0..segs {
+        let b0 = FRAC_PI_2 * (i as f32 / segs as f32);
+        let b1 = FRAC_PI_2 * ((i + 1) as f32 / segs as f32);
+        let y0 = by + r * b0.sin();
+        let y1 = by + r * b1.sin();
+        let in0 = r * (1.0 - b0.cos());
+        let in1 = r * (1.0 - b1.cos());
+        let t_mid = ((0.5 * (y0 + y1) - y) / h).clamp(0.0, 1.0);
+        let col = lerp_color(top_argb, bot_argb, t_mid);
+        if (col >> 24) != 0 {
+            draw.quad(
+                [
+                    [x + in0, y0],
+                    [x + w - in0, y0],
+                    [x + w - in1, y1],
+                    [x + in1, y1],
+                ],
+                col,
             );
         }
     }
 }
 
-/// Draws a smooth analytical 2D SDF anti-aliased rounded rectangle.
-pub fn draw_rounded_rect(
-    draw: &mut dyn DrawContext,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    radius: f32,
-    argb: u32,
-) {
-    draw_rounded_rect_sdf(draw, x, y, w, h, radius, argb, argb);
-}
-
-/// Draws a vertical gradient inside a smooth analytical 2D SDF anti-aliased rounded rectangle.
-pub fn draw_rounded_rect_gradient(
-    draw: &mut dyn DrawContext,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    radius: f32,
-    top_argb: u32,
-    bot_argb: u32,
-) {
-    draw_rounded_rect_sdf(draw, x, y, w, h, radius, top_argb, bot_argb);
-}
-
 // ============================================================================
-// 2. Smooth Analytical SDF Rounded Borders & Multi-Layer Drop Shadows
+// 2. Smooth Rounded Borders & Multi-Layer Drop Shadows
 // ============================================================================
 
-/// Draws a crisp analytical 2D SDF anti-aliased rounded outline around windows, cards,
-/// pills, and search bars with seamless corner-to-edge continuity.
+/// Draws a crisp rounded outline around windows, cards, pills, and search bars
+/// using `draw.quad` corner arc rings and seam-free straight edge segments.
 pub fn draw_rounded_border(
     draw: &mut dyn DrawContext,
     x: f32,
@@ -354,95 +319,77 @@ fn draw_rounded_border_segs(
     radius: f32,
     thickness: f32,
     argb: u32,
-    _segs: usize,
+    segs: usize,
 ) {
     if !is_valid_rect(x, y, w, h) || !thickness.is_finite() || (argb >> 24) == 0 {
         return;
     }
-
-    let x0 = x.round();
-    let y0 = y.round();
-    let x1 = (x + w).round();
-    let y1 = (y + h).round();
-    let rw = x1 - x0;
-    let rh = y1 - y0;
-    if rw < 1.0 || rh < 1.0 {
-        return;
-    }
-
-    let t = safe_clamp(thickness, 0.5, rw.min(rh) * 0.5);
+    let t = safe_clamp(thickness, 0.25, w.min(h) * 0.5);
     let r_out = if radius.is_finite() {
-        radius.max(0.0).min(rw * 0.5).min(rh * 0.5)
+        radius.max(0.0).min(w * 0.5).min(h * 0.5)
     } else {
         0.0
     };
 
     if r_out < 0.75 {
-        draw.fill([x0, y0, rw, t], argb);
-        draw.fill([x0, y1 - t, rw, t], argb);
-        let side_h = (rh - 2.0 * t).max(0.0);
+        draw.fill([x, y, w, t], argb);
+        draw.fill([x, y + h - t, w, t], argb);
+        let side_h = (h - 2.0 * t).max(0.0);
         if side_h > 0.001 {
-            draw.fill([x0, y0 + t, t, side_h], argb);
-            draw.fill([x1 - t, y0 + t, t, side_h], argb);
+            draw.fill([x, y + t, t, side_h], argb);
+            draw.fill([x + w - t, y + t, t, side_h], argb);
         }
         return;
     }
 
-    let r_cells = (r_out.ceil() as i32).min((rw * 0.5).floor() as i32).min((rh * 0.5).floor() as i32).max(1);
+    let segs = segs.max(4);
     let r_in = (r_out - t).max(0.0);
+    let corners = [
+        (x + w - r_out, y + r_out, -FRAC_PI_2, 0.0_f32, [x + w - t, y + t]),
+        (x + w - r_out, y + h - r_out, 0.0_f32, FRAC_PI_2, [x + w - t, y + h - t]),
+        (x + r_out, y + h - r_out, FRAC_PI_2, FRAC_PI_2 * 2.0, [x + t, y + h - t]),
+        (x + r_out, y + r_out, FRAC_PI_2 * 2.0, FRAC_PI_2 * 3.0, [x + t, y + t]),
+    ];
 
-    // Analytical 2D SDF ring coverage across the 4 symmetric corner quadrants (zero stair-stepping!)
-    for dy in 0..r_cells {
-        let dy_c = r_out - (dy as f32 + 0.5);
-        for dx in 0..r_cells {
-            let dx_c = r_out - (dx as f32 + 0.5);
-            let dist = (dx_c * dx_c + dy_c * dy_c).sqrt();
-            let outer_cov = (r_out - dist + 0.5).clamp(0.0, 1.0);
-            if outer_cov <= 0.03 {
-                continue;
-            }
-            let inner_cov = if r_in > 0.0 {
-                (dist - r_in + 0.5).clamp(0.0, 1.0)
+    for (cx, cy, a_start, a_end, inner_fallback) in corners {
+        for i in 0..segs {
+            let t0 = i as f32 / segs as f32;
+            let t1 = (i + 1) as f32 / segs as f32;
+            let ang0 = a_start + (a_end - a_start) * t0;
+            let ang1 = a_start + (a_end - a_start) * t1;
+            let (s0, c0) = ang0.sin_cos();
+            let (s1, c1) = ang1.sin_cos();
+            let p_out0 = [cx + r_out * c0, cy + r_out * s0];
+            let p_out1 = [cx + r_out * c1, cy + r_out * s1];
+            let (p_in0, p_in1) = if r_out >= t {
+                ([cx + r_in * c0, cy + r_in * s0], [cx + r_in * c1, cy + r_in * s1])
             } else {
-                1.0
+                (inner_fallback, inner_fallback)
             };
-            let cov = outer_cov * inner_cov;
-            if cov <= 0.03 {
-                continue;
-            }
-            let col = scale_alpha(argb, cov);
-            if (col >> 24) == 0 {
-                continue;
-            }
-            let lx = x0 + dx as f32;
-            let rx = x1 - 1.0 - dx as f32;
-            let ty = y0 + dy as f32;
-            let by = y1 - 1.0 - dy as f32;
-            draw.fill([lx, ty, 1.0, 1.0], col);
-            if rx > lx + 0.5 {
-                draw.fill([rx, ty, 1.0, 1.0], col);
-            }
-            if by > ty + 0.5 {
-                draw.fill([lx, by, 1.0, 1.0], col);
-                if rx > lx + 0.5 {
-                    draw.fill([rx, by, 1.0, 1.0], col);
-                }
-            }
+            draw.quad([p_out0, p_out1, p_in1, p_in0], argb);
         }
     }
 
-    // Crisp straight connecting edges (exact boundary match with zero overlap!)
-    let rf = r_cells as f32;
-    let h_span = (rw - 2.0 * rf).max(0.0);
-    let v_span = (rh - 2.0 * rf).max(0.0);
-    let t_snap = t.round().max(1.0);
-    if h_span >= 1.0 {
-        draw.fill([x0 + rf, y0, h_span, t_snap], argb);
-        draw.fill([x0 + rf, y1 - t_snap, h_span, t_snap], argb);
-    }
-    if v_span >= 1.0 {
-        draw.fill([x0, y0 + rf, t_snap, v_span], argb);
-        draw.fill([x1 - t_snap, y0 + rf, t_snap, v_span], argb);
+    let h_span = (w - 2.0 * r_out).max(0.0);
+    let v_span = (h - 2.0 * r_out).max(0.0);
+    if r_out >= t {
+        if h_span > 0.001 {
+            draw.fill([x + r_out, y, h_span, t], argb);
+            draw.fill([x + r_out, y + h - t, h_span, t], argb);
+        }
+        if v_span > 0.001 {
+            draw.fill([x, y + r_out, t, v_span], argb);
+            draw.fill([x + w - t, y + r_out, t, v_span], argb);
+        }
+    } else {
+        if h_span > 0.001 {
+            draw.quad([[x + r_out, y], [x + w - r_out, y], [x + w - t, y + t], [x + t, y + t]], argb);
+            draw.quad([[x + t, y + h - t], [x + w - t, y + h - t], [x + w - r_out, y + h], [x + r_out, y + h]], argb);
+        }
+        if v_span > 0.001 {
+            draw.quad([[x, y + r_out], [x + t, y + t], [x + t, y + h - t], [x, y + h - r_out]], argb);
+            draw.quad([[x + w - t, y + t], [x + w, y + r_out], [x + w, y + h - r_out], [x + w - t, y + h - t]], argb);
+        }
     }
 }
 
@@ -516,45 +463,18 @@ pub fn draw_rounded_shadow(
 // 3. Circles & Ambient Radial Glows
 // ============================================================================
 
-/// Draws a smooth analytical 2D SDF anti-aliased filled circle (zero jagged edges).
+/// Draws a smooth fast anti-aliased filled circle (zero 1x1 pixel loops).
 pub fn draw_circle(draw: &mut dyn DrawContext, cx: f32, cy: f32, r: f32, argb: u32) {
     if !is_valid_point(cx, cy) || !r.is_finite() || r < 0.4 || (argb >> 24) == 0 {
         return;
     }
-    let ir = r.ceil() as i32;
-    let x_min = (cx - ir as f32).floor() as i32;
-    let x_max = (cx + ir as f32).ceil() as i32;
-    let y_min = (cy - ir as f32).floor() as i32;
-    let y_max = (cy + ir as f32).ceil() as i32;
-    for py in y_min..=y_max {
-        let dy = (py as f32 + 0.5) - cy;
-        let mut solid_start: Option<i32> = None;
-        let mut solid_end: i32 = x_min;
-        for px in x_min..=x_max {
-            let dx = (px as f32 + 0.5) - cx;
-            let dist = (dx * dx + dy * dy).sqrt();
-            let cov = (r - dist + 0.5).clamp(0.0, 1.0);
-            if cov >= 0.985 {
-                if solid_start.is_none() {
-                    solid_start = Some(px);
-                }
-                solid_end = px;
-            } else {
-                if let Some(sx) = solid_start.take() {
-                    draw.fill([sx as f32, py as f32, (solid_end - sx + 1) as f32, 1.0], argb);
-                }
-                if cov > 0.03 {
-                    let aa = scale_alpha(argb, cov);
-                    if (aa >> 24) != 0 {
-                        draw.fill([px as f32, py as f32, 1.0, 1.0], aa);
-                    }
-                }
-            }
-        }
-        if let Some(sx) = solid_start {
-            draw.fill([sx as f32, py as f32, (solid_end - sx + 1) as f32, 1.0], argb);
-        }
+    let segs = corner_segments(r).max(6);
+    let a = (argb >> 24) & 0xFF;
+    if r >= 2.0 && a >= 48 {
+        let aa = with_alpha(argb, ((a as f32) * 0.30).round().clamp(4.0, 80.0) as u8);
+        draw_circle_outline(draw, cx, cy, r + 0.45, 0.55, aa);
     }
+    draw_rounded_rect_with_segs(draw, cx - r, cy - r, r * 2.0, r * 2.0, r, argb, segs);
 }
 
 /// Draws a smooth circular ring outline using `draw.quad` arc segments.
