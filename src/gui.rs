@@ -535,6 +535,7 @@ pub struct ColumnLayout {
     pub top_bar: Rect,
     pub search_rect: Rect,
     pub search_clear_rect: Rect,
+    pub autobuild_btn: Rect,
     pub cols: [Rect; 5],
     pub col_headers: [Rect; 5],
     pub col_viewports: [Rect; 5],
@@ -551,13 +552,17 @@ pub fn compute_column_layout(screen_w: f32, screen_h: f32, open_t: f32) -> Colum
     let total_w = safe_clamp(sw * 0.68, 308.0, 900.0).min((sw - 24.0).max(300.0));
     let left_x = ((sw - total_w) * 0.5).floor().max(6.0);
 
-    // ONE single clean floating search bar (zero tabs, zero extra button clutter)
+    // Clean floating search bar + compact [AutoBuild] toggle button
     let bar_h = 30.0_f32;
-    let bar_w = safe_clamp(total_w * 0.48, 200.0, 420.0).min(total_w);
-    let bar_x = ((sw - bar_w) * 0.5).floor().max(6.0);
+    let ab_w = 98.0_f32;
+    let ab_gap = 8.0_f32;
+    let bar_w = safe_clamp(total_w * 0.44, 180.0, 380.0).min((total_w - ab_w - ab_gap).max(140.0));
+    let group_w = bar_w + ab_gap + ab_w;
+    let bar_x = ((sw - group_w) * 0.5).floor().max(6.0);
     let bar_y = safe_clamp(16.0 + slide * 0.5, 4.0, (sh - bar_h - 40.0).max(4.0));
-    let top_bar = Rect::new(bar_x, bar_y, bar_w, bar_h);
-    let search_rect = top_bar;
+    let search_rect = Rect::new(bar_x, bar_y, bar_w, bar_h);
+    let autobuild_btn = Rect::new(search_rect.right() + ab_gap, bar_y, ab_w, bar_h);
+    let top_bar = Rect::new(bar_x, bar_y, group_w, bar_h);
     let search_clear_rect = Rect::new(
         (search_rect.right() - 24.0).max(search_rect.x),
         search_rect.y + 2.0,
@@ -596,6 +601,7 @@ pub fn compute_column_layout(screen_w: f32, screen_h: f32, open_t: f32) -> Colum
         top_bar,
         search_rect,
         search_clear_rect,
+        autobuild_btn,
         cols,
         col_headers,
         col_viewports,
@@ -1116,6 +1122,22 @@ fn persist_now(state: &mut DytonState) {
 fn open_click_gui(state: &mut DytonState, now_ms: u64) {
     state.gui.open = true;
     state.gui.palette_open = false;
+    state.gui.schematic_browser_open = false;
+    state.gui.open_anim_ms = now_ms;
+    state.gui.last_toggle_ms = now_ms;
+    state.gui.search_focused = false;
+    state.gui.binding_module = None;
+    state.gui.pending_screen_action = Some(true);
+    if let Ok(mut rt) = ui_runtime().lock() {
+        rt.reset_transient();
+        rt.last_frame_ms = now_ms;
+    }
+}
+
+fn open_autobuild_gui(state: &mut DytonState, now_ms: u64) {
+    state.gui.open = true;
+    state.gui.palette_open = false;
+    state.gui.schematic_browser_open = true;
     state.gui.open_anim_ms = now_ms;
     state.gui.last_toggle_ms = now_ms;
     state.gui.search_focused = false;
@@ -1130,6 +1152,7 @@ fn open_click_gui(state: &mut DytonState, now_ms: u64) {
 fn close_click_gui(state: &mut DytonState, now_ms: u64) {
     state.gui.open = false;
     state.gui.palette_open = false;
+    state.gui.schematic_browser_open = false;
     state.gui.last_toggle_ms = now_ms;
     state.gui.search_focused = false;
     state.gui.binding_module = None;
@@ -1275,6 +1298,24 @@ pub fn handle_input_key(
             }
         }
         return;
+    }
+
+    // 2b. Dedicated AutoBuild GUI Hotkey (`B` key when not typing in search)
+    let is_b_key = event.key.eq_ignore_ascii_case("key.keyboard.b")
+        || effective_key.eq_ignore_ascii_case("key.keyboard.b")
+        || event.key.eq_ignore_ascii_case("b")
+        || effective_key.eq_ignore_ascii_case("b")
+        || event.raw_code == 66;
+    if is_b_key && !ctrl_down && !state.gui.search_focused && !state.gui.palette_open {
+        if now_ms.saturating_sub(state.gui.last_toggle_ms) >= TOGGLE_DEBOUNCE_MS {
+            if on_our_screen && state.gui.schematic_browser_open {
+                close_click_gui(state, now_ms);
+                return;
+            } else if host.mod_screen().is_none() && no_vanilla_screen {
+                open_autobuild_gui(state, now_ms);
+                return;
+            }
+        }
     }
 
     if matches_gui_key {
@@ -1505,16 +1546,25 @@ pub fn handle_mouse_button_pre(
         return Flow::Cancel;
     }
 
-    // Single floating search bar interaction (zero extra tabs or clutter buttons!)
+    // Top bar: Search bar + compact [AutoBuild] toggle button
     if cl.top_bar.contains(mx, my) {
         state.gui.binding_module = None;
+        if event.button == 0 && cl.autobuild_btn.contains(mx, my) {
+            state.gui.schematic_browser_open = !state.gui.schematic_browser_open;
+            state.gui.search_focused = false;
+            if let Ok(mut rt) = ui_runtime().lock() {
+                rt.reset_grid_scroll();
+            }
+            event.cancelled = true;
+            return Flow::Cancel;
+        }
         if event.button == 0 {
             if !state.gui.search_query.is_empty() && cl.search_clear_rect.contains(mx, my) {
                 state.gui.search_query.clear();
                 if let Ok(mut rt) = ui_runtime().lock() {
                     rt.reset_grid_scroll();
                 }
-            } else {
+            } else if cl.search_rect.contains(mx, my) {
                 state.gui.search_focused = true;
             }
         } else if event.button == 1 {
@@ -1532,7 +1582,7 @@ pub fn handle_mouse_button_pre(
         state.gui.search_focused = false;
     }
 
-    // Schematic Studio mode when opened via `/dy build gui`
+    // Dedicated AutoBuild Studio (opened via `B`, `[AutoBuild]` button, or `/dy buildgui`)
     if state.gui.schematic_browser_open && cl.studio_win.contains(mx, my) {
         if event.button == 0 {
             let pos = read_player_pos(host, state);
@@ -1541,8 +1591,13 @@ pub fn handle_mouse_button_pre(
             } else {
                 crate::features::builder::set_view(pos, 0.0);
             }
-            let compat = compute_layout(sw, sh, 1.0, 0.0);
-            handle_schematic_studio_click(&compat, mx, my, studio_scroll, now_ms, state);
+            let inner = Rect::new(
+                cl.studio_win.x + 10.0,
+                cl.studio_win.y + 10.0,
+                (cl.studio_win.w - 20.0).max(80.0),
+                (cl.studio_win.h - 20.0).max(40.0),
+            );
+            handle_schematic_studio_click_area(inner, mx, my, studio_scroll, now_ms, state);
         }
         event.cancelled = true;
         return Flow::Cancel;
@@ -2192,34 +2247,30 @@ pub fn render_click_gui_frame(
     // 2. Single Clean Floating Search Bar (zero extra choices/clutter!)
     draw_column_top_bar(draw, &cl, mx, my, now_ms, accent, alpha_mul, state);
 
-    // 3. Either Full-Pane Schematic Studio OR Unified 5 Floating Frosted-Glass Columns!
+    // 3. Either Dedicated Full-Pane AutoBuild Studio OR Unified 5 Floating Columns!
     if state.gui.schematic_browser_open {
-        let compat = compute_layout(sw, sh, open_t, 0.0);
+        let win = cl.studio_win;
+        let inner = Rect::new(
+            win.x + 10.0,
+            win.y + 10.0,
+            (win.w - 20.0).max(80.0),
+            (win.h - 20.0).max(40.0),
+        );
         let (entries, _, _, _, _) =
             crate::features::schematic_catalog::snapshot_for_gui(&state.gui.search_query);
-        let studio = schematic_studio_area(&compat);
-        let max_s = (entries.len() as f32 * 38.0 - (studio.h - 28.0).max(24.0)).max(0.0);
-        draw_rounded_shadow(draw, compat.win.x, compat.win.y, compat.win.w, compat.win.h, 9.0, 10.0, 3.0, 0x36, alpha_mul);
-        draw_rounded_rect_gradient(
-            draw,
-            compat.win.x,
-            compat.win.y,
-            compat.win.w,
-            compat.win.h,
-            9.0,
-            scale_alpha(0xD81C_273D, alpha_mul),
-            scale_alpha(0xE016_2034, alpha_mul),
-        );
-        draw_rounded_border(draw, compat.win.x, compat.win.y, compat.win.w, compat.win.h, 9.0, 1.0, scale_alpha(0x30FF_FFFF, alpha_mul));
+        let max_s = (entries.len() as f32 * 38.0 - (inner.h - 28.0).max(24.0)).max(0.0);
+        // Clean flat matte black/charcoal surface with sharp white hairline border (no gradients!)
+        draw_rounded_rect(draw, win.x, win.y, win.w, win.h, 6.0, scale_alpha(0xEB0B_0B0D, alpha_mul));
+        draw_rounded_border(draw, win.x, win.y, win.w, win.h, 6.0, 1.0, scale_alpha(0x38FF_FFFF, alpha_mul));
         let mut dummy_hint = None;
-        draw_schematic_studio(
+        draw_schematic_studio_area(
             draw,
-            &compat,
+            inner,
             safe_clamp(anim.studio_scroll, 0.0, max_s),
             max_s,
             mx,
             my,
-            ThemePalette { accent, ..theme },
+            ThemePalette { accent: 0xFFF9_7316, ..theme },
             alpha_mul,
             state,
             &mut dummy_hint,
@@ -3169,10 +3220,41 @@ fn draw_column_top_bar(
         draw.styled_text(
             "x",
             [cr.x + 6.0, cr.y + 6.5],
-            scale_alpha(if ch { 0xFFEF_4444 } else { 0xFFB0_C2DC }, alpha_mul),
+            scale_alpha(if ch { 0xFFF9_7316 } else { 0xFFB0_C2DC }, alpha_mul),
             false,
         );
     }
+
+    // Compact flat Black/White/Orange AutoBuild Studio toggle button
+    let ab = cl.autobuild_btn;
+    let ab_hov = ab.contains(mx, my);
+    let ab_active = state.gui.schematic_browser_open;
+    let ab_bg = if ab_active {
+        if ab_hov { 0xFFFF_FFFF } else { 0xFFF9_7316 }
+    } else if ab_hov {
+        0xE81C_1C21
+    } else {
+        0xE40E_0E11
+    };
+    let ab_border = if ab_active {
+        0xFFF9_7316
+    } else if ab_hov {
+        0xFFFF_FFFF
+    } else {
+        0x40FF_FFFF
+    };
+    draw_rounded_rect(draw, ab.x, ab.y, ab.w, ab.h, 6.0, scale_alpha(ab_bg, alpha_mul));
+    draw_rounded_border(draw, ab.x, ab.y, ab.w, ab.h, 6.0, 1.0, scale_alpha(ab_border, alpha_mul));
+    let ab_lbl = if ab_active { "ClickGUI" } else { "AutoBuild [B]" };
+    let ab_tw = draw.styled_text_width_scaled(ab_lbl, 0.88);
+    let ab_tc = if ab_active { 0xFF0B_0B0C } else { 0xFFFF_FFFF };
+    draw.styled_text_scaled(
+        ab_lbl,
+        [ab.x + (ab.w - ab_tw).max(4.0) * 0.5, ab.y + 9.0],
+        scale_alpha(ab_tc, alpha_mul),
+        0.88,
+        false,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3684,7 +3766,7 @@ fn draw_studio_btn(
     );
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 fn draw_schematic_studio(
     draw: &mut dyn DrawContext,
     layout: &GuiLayout,
@@ -3698,6 +3780,24 @@ fn draw_schematic_studio(
     hover_hint: &mut Option<String>,
 ) {
     let area = schematic_studio_area(layout);
+    draw_schematic_studio_area(
+        draw, area, scroll, max_scroll, mx, my, theme, alpha_mul, state, hover_hint,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_schematic_studio_area(
+    draw: &mut dyn DrawContext,
+    area: Rect,
+    scroll: f32,
+    max_scroll: f32,
+    mx: f32,
+    my: f32,
+    theme: ThemePalette,
+    alpha_mul: f32,
+    state: &DytonState,
+    hover_hint: &mut Option<String>,
+) {
     let sr = compute_studio_rects(area);
     let (entries, selected_idx, active_filter, busy, cat_status) =
         crate::features::schematic_catalog::snapshot_for_gui(&state.gui.search_query);
@@ -4018,6 +4118,7 @@ fn draw_schematic_studio(
     }
 }
 
+#[allow(dead_code)]
 fn handle_schematic_studio_click(
     layout: &GuiLayout,
     mx: f32,
@@ -4027,6 +4128,17 @@ fn handle_schematic_studio_click(
     state: &mut DytonState,
 ) {
     let area = schematic_studio_area(layout);
+    handle_schematic_studio_click_area(area, mx, my, scroll, now_ms, state);
+}
+
+fn handle_schematic_studio_click_area(
+    area: Rect,
+    mx: f32,
+    my: f32,
+    scroll: f32,
+    now_ms: u64,
+    state: &mut DytonState,
+) {
     let sr = compute_studio_rects(area);
 
     for (i, tr) in sr.tabs.iter().enumerate() {
@@ -4354,13 +4466,24 @@ pub fn execute_dy_command(
                 save_disk: true,
             })
         }
+        "buildgui" => {
+            state.gui.schematic_browser_open = true;
+            state.gui.expanded_module = None;
+            crate::features::schematic_catalog::ensure_initialized();
+            Some(CommandOutcome {
+                message: "[DYTON+] AutoBuild GUI açılıyor...".to_string(),
+                open_gui: true,
+                close_gui: false,
+                save_disk: false,
+            })
+        }
         "build" | "insa" => {
-            if parts.get(1).map(|s| s.eq_ignore_ascii_case("gui")) == Some(true) {
+            if parts.len() == 1 || parts.get(1).map(|s| s.eq_ignore_ascii_case("gui")) == Some(true) {
                 state.gui.schematic_browser_open = true;
                 state.gui.expanded_module = None;
                 crate::features::schematic_catalog::ensure_initialized();
                 Some(CommandOutcome {
-                    message: "[DYTON+] Şematik Tarayıcı & İnşa Stüdyosu açılıyor...".to_string(),
+                    message: "[DYTON+] AutoBuild GUI açılıyor...".to_string(),
                     open_gui: true,
                     close_gui: false,
                     save_disk: false,
