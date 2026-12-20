@@ -1250,6 +1250,7 @@ fn register_all_modules(out: &mut Vec<ModuleEntry>) {
             ModuleCategory::Vfx,
             &[
                 ("custom_font", "CustomFont", "Anti-aliased Inter / Mono özel client yazı tipini etkinleştirir", true),
+                ("knife_vfx", "KnifeVFX", "15 CS2/Valorant 3B bıçak modeli (5 Karambit, 5 Kelebek, 5 Bayonet) + F Inspect", true),
                 ("china_hat", "ChinaHat", "Baş üstünde dönen gradyan 3B koni şapka (Corz / Expensive)", true),
                 ("jump_circles", "JumpCircles", "Zıpladığınızda zeminde genişleyen neon halka ve rünler çizer", true),
                 ("target_esp", "TargetESP", "Kilitli hedefin etrafında dönen Soul Orbit / Halo / Marker efekti", true),
@@ -1446,6 +1447,34 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             SettingDef::bool_opt("require_materials", "Survival Items", "Require items", false),
             SettingDef::bool_opt("skip_missing", "Skip Missing", "Skip missing blocks", false),
             SettingDef::bool_opt("preview_3d", "3D Preview", "Render 3D hologram", true),
+        ],
+        "knife_vfx" => vec![
+            SettingDef::enum_opt(
+                "model",
+                "Knife Model",
+                "15 CS2/Valorant 3D knife models (5 Karambit, 5 Butterfly, 5 Bayonet)",
+                "karambit_fade",
+                &[
+                    "karambit_fade",
+                    "karambit_doppler",
+                    "karambit_lore",
+                    "karambit_reaver",
+                    "karambit_obsidian",
+                    "butterfly_fade",
+                    "butterfly_emerald",
+                    "butterfly_crimson",
+                    "butterfly_rgx",
+                    "butterfly_cyber",
+                    "bayonet_m9_crimson",
+                    "bayonet_m9_doppler",
+                    "bayonet_autotronic",
+                    "bayonet_lore",
+                    "bayonet_tactical",
+                ],
+            ),
+            SettingDef::float_opt("scale", "Scale", "3D knife viewmodel scale", 1.0, 0.65, 1.45, 0.05),
+            SettingDef::bool_opt("slash_trail", "Slash Trail", "3D blade arc trail on attack", true),
+            SettingDef::bool_opt("only_sword", "Sword Only", "Show only while holding a sword", false),
         ],
         "criticals" => vec![
             SettingDef::enum_opt("mode", "Mode", "Criticals mode", "hook", &["hook", "mini_hop", "both"]),
@@ -1786,14 +1815,14 @@ mod tests {
     #[test]
     fn test_pruned_live_modules_11_categories() {
         let st = DytonState::new();
-        assert_eq!(st.modules.len(), 164);
+        assert_eq!(st.modules.len(), 165);
         for cat in ModuleCategory::ALL {
             let count = st.modules.iter().filter(|m| m.category == cat).count();
             let expected = match cat {
                 ModuleCategory::Combat => 20,
                 ModuleCategory::Movement => 19,
                 ModuleCategory::Render => 15,
-                ModuleCategory::Vfx => 33,
+                ModuleCategory::Vfx => 34,
                 ModuleCategory::Player => 14,
                 ModuleCategory::World => 18,
                 ModuleCategory::Misc => 12,

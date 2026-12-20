@@ -1318,6 +1318,17 @@ pub fn handle_input_key(
         }
     }
 
+    // 2c. CS2 / Valorant 3D Knife Inspect (`F` key) when in-game with `knife_vfx` enabled
+    let is_f_key = event.key.eq_ignore_ascii_case("key.keyboard.f")
+        || effective_key.eq_ignore_ascii_case("key.keyboard.f")
+        || event.key.eq_ignore_ascii_case("f")
+        || effective_key.eq_ignore_ascii_case("f")
+        || event.raw_code == 70;
+    if is_f_key && !ctrl_down && !on_our_screen && no_vanilla_screen && state.is_enabled("knife_vfx")
+    {
+        crate::features::knives::trigger_inspect(now_ms);
+    }
+
     if matches_gui_key {
         if now_ms.saturating_sub(state.gui.last_toggle_ms) < TOGGLE_DEBOUNCE_MS {
             return;
@@ -4465,6 +4476,10 @@ pub fn execute_dy_command(
                 close_gui: true,
                 save_disk: true,
             })
+        }
+        "knife" | "bicak" => {
+            let msg = crate::features::knives::handle_command(&parts[1..], state, now_ms);
+            Some(CommandOutcome::info(format!("[DYTON+] {msg}")))
         }
         "buildgui" => {
             state.gui.schematic_browser_open = true;

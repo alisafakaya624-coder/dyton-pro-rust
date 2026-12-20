@@ -38,6 +38,7 @@ pub mod builder;
 pub mod combat;
 pub mod combat_log;
 pub mod discord_rpc;
+pub mod knives;
 pub mod movement;
 pub mod path_bot;
 pub mod pvp_bot;

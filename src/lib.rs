@@ -582,6 +582,7 @@ impl hotswap_loader::DynHooks for DytonInner {
                 features::builder::on_client_tick_pre(host, builder_cfg, state.client_tick_count);
                 features::render::on_client_tick(host, state);
                 features::vfx::on_client_tick(host, state);
+                features::knives::on_client_tick(host, state);
 
                 let pending = state.gui.pending_screen_action.take();
                 let mut autosave = false;
@@ -734,6 +735,7 @@ impl hotswap_loader::DynHooks for DytonInner {
         with_state_try_read("render_level_stage", (), |state| {
             features::render::handle_render_level_stage(host, event, state);
             features::vfx::on_render_level_stage(host, event, state);
+            features::knives::on_render_level_stage(host, event, state);
         });
         features::builder::on_render_level_stage(event);
     }
