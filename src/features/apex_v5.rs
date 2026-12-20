@@ -714,29 +714,63 @@ pub fn render_hud(
         draw.styled_text_scaled(&val, [x + w - vw - 10.0, y + 6.5], accent, 0.82, false);
     }
 
-    // 4. Potions / Status Minimal Card (`potion_hud` — clean rounded frosted card + 4x supersampled clover icon)
+    // 4. Potions / Status Nurik Card (`potion_hud` — reads REAL active Minecraft potion effects!)
     if state.is_enabled("potion_hud") {
-        let mut rows: Vec<(&str, String, u32)> = Vec::new();
-        if state.local_on_fire {
-            rows.push(("Fire", "Active".to_string(), 0xFFEF_4444));
+        let mut rows: Vec<(String, String, u32)> = Vec::new();
+        if let Some(lp) = host.local_player() {
+            if let Some(effects) = host.living(lp.entity()).and_then(|l| l.effects(host)) {
+                for eff in effects {
+                    if eff.duration <= 0 {
+                        continue;
+                    }
+                    let raw = eff.id.id(host);
+                    let short = raw.strip_prefix("minecraft:").unwrap_or(&raw);
+                    let (pretty, col) = match short {
+                        "speed" => ("Speed", 0xFF38_BDF8),
+                        "strength" => ("Strength", 0xFFEF_4444),
+                        "regeneration" => ("Regen", 0xFFF4_72B6),
+                        "fire_resistance" => ("Fire Res", 0xFFFF_7A1A),
+                        "night_vision" => ("NightVis", 0xFF60_A5FA),
+                        "invisibility" => ("Invis", 0xFFCB_D5E1),
+                        "poison" => ("Poison", 0xFF4A_DE80),
+                        "wither" => ("Wither", 0xFF94_A3B8),
+                        "absorption" => ("Absorb", 0xFFFA_CC15),
+                        "resistance" => ("Resist", 0xFFA7_8BFA),
+                        "jump_boost" => ("Jump", 0xFF34_D399),
+                        "haste" => ("Haste", 0xFFFB_BF24),
+                        "slow_falling" => ("SlowFall", 0xFFE2_E8F0),
+                        "water_breathing" => ("WaterBr", 0xFF3B_82F6),
+                        other if !other.is_empty() => (other, accent),
+                        _ => continue,
+                    };
+                    let lvl = match eff.amplifier {
+                        0 => String::new(),
+                        1 => " II".to_string(),
+                        2 => " III".to_string(),
+                        n => format!(" {}", n + 1),
+                    };
+                    let secs = (eff.duration / 20).max(0);
+                    let dur = format!("{}:{:02}", secs / 60, secs % 60);
+                    rows.push((format!("{pretty}{lvl}"), dur, col));
+                }
+            }
         }
-        if state.local_server_snapshot.is_in_water {
-            rows.push(("Water", "Active".to_string(), 0xFF3B_82F6));
-        }
-        if state.local_totem_count > 0 {
-            rows.push(("Totems", format!("x{}", state.local_totem_count), 0xFFFF_7A1A));
-        }
-        if state.local_server_snapshot.armor_pieces > 0 {
-            rows.push(("Armor", format!("{}/4", state.local_server_snapshot.armor_pieces), 0xFFF8_FAFC));
-        }
-        if state.is_enabled("speed") {
-            rows.push(("Speed", format!("{:.1}", state.bps_speed), accent));
+        if rows.is_empty() {
+            if state.local_on_fire {
+                rows.push(("Fire".to_string(), "Active".to_string(), 0xFFEF_4444));
+            }
+            if state.local_totem_count > 0 {
+                rows.push(("Totems".to_string(), format!("x{}", state.local_totem_count), 0xFFFF_7A1A));
+            }
+            if state.local_server_snapshot.armor_pieces > 0 {
+                rows.push(("Armor".to_string(), format!("{}/4", state.local_server_snapshot.armor_pieces), 0xFFF8_FAFC));
+            }
         }
         if !rows.is_empty() {
             let w = 166.0_f32;
             let hdr_h = 26.0_f32;
             let row_h = 22.0_f32;
-            let h = hdr_h + (rows.len() as f32) * row_h + 6.0;
+            let h = hdr_h + (rows.len().min(8) as f32) * row_h + 6.0;
             let [dx, dy] = state.hud_offsets.get("potion_hud").copied().unwrap_or([0.0, 0.0]);
             let x = (sw - w - 12.0 + dx).clamp(4.0, (sw - w - 4.0).max(4.0));
             let y = (*right_bot_y - h + dy).clamp(4.0, (sh - h - 4.0).max(4.0));
@@ -744,7 +778,7 @@ pub fn render_hud(
             crate::gui_primitives::draw_rounded_border(draw, x, y, w, h, 9.0, 1.0, 0x2CFF_FFFF);
             let tw = draw.styled_text_width("Potions");
             draw.styled_text("Potions", [x + (w - tw) * 0.5, y + 6.5], 0xFFF8_FAFC, false);
-            for (idx, (label, val, icon_col)) in rows.iter().enumerate() {
+            for (idx, (label, val, icon_col)) in rows.iter().take(8).enumerate() {
                 let ry = y + hdr_h + 2.0 + (idx as f32) * row_h;
                 crate::icons::draw_icon_centered(draw, crate::icons::IconKind::Potions, x + 16.0, ry + 9.0, *icon_col);
                 draw.styled_text_scaled(label, [x + 28.0, ry + 5.0], 0xFFE2_E8F0, 0.85, false);

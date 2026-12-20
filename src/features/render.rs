@@ -968,13 +968,15 @@ pub fn handle_gui_render_post(
 
     let watermark_on = state.is_enabled("watermark");
     if watermark_on {
-        let title = format!("DYTON  •  {} FPS", state.current_fps);
-        let tw = draw.styled_text_width(&title) + 22.0;
+        let ms = state.server_mspt.round().clamp(1.0, 999.0) as u32;
+        let title = format!("DYTON  |  {} FPS  |  {}ms", state.current_fps, ms);
+        let tw = draw.styled_text_width(&title) + 32.0;
         let [ox, oy] = hud_offset(state, "watermark");
         let wx = (12.0 + ox).clamp(4.0, (sw - tw - 4.0).max(4.0));
         let wy = (left_top_y + oy).clamp(4.0, (sh - 26.0).max(4.0));
         draw_hud_card(draw, wx, wy, tw, 24.0, theme, false, prism_time, prism_intensity);
-        draw.styled_text(&title, [wx + 11.0, wy + 5.5], 0xFFF8_FAFC, false);
+        crate::gui_primitives::draw_circle(draw, wx + 11.0, wy + 12.0, 3.0, with_alpha(theme.accent, 0xFF));
+        draw.styled_text(&title, [wx + 20.0, wy + 5.5], 0xFFF8_FAFC, false);
         record_hud_rect("watermark", "Watermark", [wx, wy, tw, 24.0]);
         left_top_y += 30.0;
     }
@@ -2877,8 +2879,8 @@ fn draw_array_list(
     static ARRAY_ANIM: OnceLock<Mutex<HashMap<&'static str, f32>>> = OnceLock::new();
     let animated = state.is_enabled("animations");
 
-    // Show ONLY active gameplay modules (real canonical names, smooth animated entry/exit!)
-    let mut rows: Vec<(&'static str, f32, f32)> = Vec::new();
+    // Show ONLY active gameplay modules with Nurik live mode tags (smooth animated entry/exit!)
+    let mut rows: Vec<(&'static str, Option<String>, f32, f32)> = Vec::new();
     if let Ok(mut anim_map) = ARRAY_ANIM.get_or_init(|| Mutex::new(HashMap::new())).lock() {
         for m in &state.modules {
             let is_gameplay = matches!(
@@ -2905,13 +2907,31 @@ fn draw_array_list(
                 *cur = target;
             }
             if *cur > 0.02 {
-                rows.push((m.name, draw.styled_text_width(m.name), *cur));
+                let tag: Option<String> = match m.id {
+                    "kill_aura" => Some(format!("{:.1}", state.get_float("kill_aura", "range", 4.2))),
+                    "velocity" => Some(state.get_str("velocity", "mode", "jump_reset").to_string()),
+                    "speed" => Some(state.get_str("speed", "mode", "legit_bhop").to_string()),
+                    "scaffold" => Some(state.get_str("scaffold", "mode", "legit_edge").to_string()),
+                    "no_fall" => Some(state.get_str("no_fall", "mode", "mlg").to_string()),
+                    "weather_control" => Some(state.get_str("weather_control", "weather", "clear").to_string()),
+                    "custom_sky" => Some(state.get_str("custom_sky", "style", "aurora").to_string()),
+                    "pvp_bot" => Some(state.get_str("pvp_bot", "profile", "legit").to_string()),
+                    "criticals" => Some(state.get_str("criticals", "mode", "hook").to_string()),
+                    "fly" => Some(state.get_str("fly", "mode", "both").to_string()),
+                    _ => None,
+                };
+                let name_w = draw.styled_text_width(m.name);
+                let tag_w = tag
+                    .as_deref()
+                    .map(|t| draw.styled_text_width_scaled(t, 0.80) + 6.0)
+                    .unwrap_or(0.0);
+                rows.push((m.name, tag, name_w + tag_w, *cur));
             }
         }
     }
 
     rows.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1)
+        b.2.partial_cmp(&a.2)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.0.cmp(b.0))
     });
@@ -2919,24 +2939,28 @@ fn draw_array_list(
     let _ = (prism_time, prism_intensity);
     let mut y = start_y;
     let base_h = 20.0_f32;
-    for (idx, (name, text_w, prog)) in rows.into_iter().enumerate() {
+    for (idx, (name, tag, total_w, prog)) in rows.into_iter().enumerate() {
         let row_h = (base_h * prog).max(2.0);
         if y + row_h > sh - 60.0 {
             break;
         }
-        let safe_w = text_w.max(name.chars().count() as f32 * 6.5);
+        let safe_w = total_w.max(name.chars().count() as f32 * 6.5);
         let box_w = safe_w + 18.0;
         let slide_x = (1.0 - prog) * (box_w * 0.45);
         let x = (sw - box_w - 12.0 + slide_x).max(8.0);
         let row_accent = shift_accent_brightness(theme.accent, idx);
         let bg_a = (212.0 * prog) as u8;
-        let br_a = (68.0 * prog) as u8;
+        let br_a = (72.0 * prog) as u8;
         let txt_a = (255.0 * prog) as u8;
 
         draw_rounded_rect(draw, x, y, box_w, row_h, 6.0, with_alpha(0x001C_273D, bg_a));
         draw_rounded_border(draw, x, y, box_w, row_h, 6.0, 1.0, with_alpha(row_accent, br_a));
         if prog > 0.35 {
             draw.styled_text(name, [x + 9.0, y + 4.0], with_alpha(0x00F8_FAFC, txt_a), false);
+            if let Some(t) = tag {
+                let nw = draw.styled_text_width(name);
+                draw.styled_text_scaled(&t, [x + 14.0 + nw, y + 5.0], with_alpha(0x0094_A8C4, txt_a), 0.80, false);
+            }
         }
         y += row_h + 3.0 * prog;
     }
@@ -3287,29 +3311,19 @@ fn draw_target_hud(
     };
 
     let hp_ratio = (smooth_hp / max_hp).clamp(0.0, 1.0);
-    let hp_num = format!("{:.0}", raw_hp.ceil());
-    let sub_label = format!("{:.1}m  •  {:.1}/{:.0} HP", target.distance, raw_hp, max_hp);
-    let hp_w = draw.styled_text_width(&hp_num);
+    let hp_pct = (hp_ratio * 100.0).round() as u32;
+    let dist_txt = format!("{:.1}m", target.distance);
+    let hp_sub = format!("{:.1} / {:.0} HP", raw_hp, max_hp);
+    let pct_txt = format!("{hp_pct}%");
     let nw = draw.styled_text_width(&target.name);
-    let sw_sub = draw.styled_text_width_scaled(&sub_label, 0.78);
-    let card_w = (nw + hp_w + 26.0).max(sw_sub + 20.0).clamp(136.0, 224.0);
-    let card_h = 41.0_f32;
-    let x = (sw * 0.5 + 20.0).min(sw - card_w - 10.0).max(10.0);
-    let y = (sh * 0.5 + 14.0).min(sh - card_h - 32.0).max(10.0);
+    let dw = draw.styled_text_width_scaled(&dist_txt, 0.80);
+    let card_w = (46.0 + nw + dw + 24.0).clamp(168.0, 248.0);
+    let card_h = 48.0_f32;
+    let x = (sw * 0.5 + 22.0).min(sw - card_w - 10.0).max(10.0);
+    let y = (sh * 0.5 + 16.0).min(sh - card_h - 34.0).max(10.0);
 
-    draw_hud_card(
-        draw,
-        x,
-        y,
-        card_w,
-        card_h,
-        theme,
-        false,
-        prism_time + 0.12,
-        prism_intensity,
-    );
+    draw_hud_card(draw, x, y, card_w, card_h, theme, false, prism_time + 0.12, prism_intensity);
 
-    let pad = 9.0_f32;
     let hp_col = if hp_ratio >= 0.55 {
         0xFF4A_DE80
     } else if hp_ratio >= 0.28 {
@@ -3318,33 +3332,48 @@ fn draw_target_hud(
         0xFFEF_4444
     };
 
-    // Row 1: Crisp white Name + integer HP on right
-    draw.styled_text(&target.name, [x + pad, y + 6.0], 0xFFF8_FAFC, false);
-    draw.styled_text(&hp_num, [x + card_w - pad - hp_w, y + 6.0], hp_col, false);
+    // Nurik left rounded avatar emblem with health-ring border
+    let av_x = x + 9.0;
+    let av_y = y + 9.0;
+    let av_sz = 30.0_f32;
+    draw_rounded_rect_gradient(draw, av_x, av_y, av_sz, av_sz, 7.0, with_alpha(theme.accent, 0x38), 0xCC1A_253B);
+    draw_rounded_border(draw, av_x, av_y, av_sz, av_sz, 7.0, 1.2, with_alpha(hp_col, 0xCC));
+    let initial = target
+        .name
+        .chars()
+        .next()
+        .unwrap_or('?')
+        .to_ascii_uppercase()
+        .to_string();
+    let iw = draw.styled_text_width_scaled(&initial, 1.15);
+    draw.styled_text_scaled(&initial, [av_x + (av_sz - iw) * 0.5, av_y + 8.5], 0xFFFF_FFFF, 1.15, false);
 
-    // Subtle 1px divider + smoothly animated 3px health bar
-    let bar_x = x + pad;
-    let bar_w = (card_w - pad * 2.0).max(20.0);
-    draw.fill([bar_x, y + 17.5, bar_w, 1.0], 0x16FF_FFFF);
+    // Right column: Name + Distance, Smooth Gradient HP Bar, HP Readout + %
+    let rx = av_x + av_sz + 9.0;
+    let rw = (x + card_w - rx - 10.0).max(40.0);
+    draw.styled_text(&target.name, [rx, y + 8.0], 0xFFF8_FAFC, false);
+    draw.styled_text_scaled(&dist_txt, [rx + rw - dw, y + 9.5], 0xFF94_A8C4, 0.80, false);
 
-    let bar_y = y + 21.0;
-    let bar_h = 3.0_f32;
-    if prism_intensity > 0.02 {
-        draw_rounded_rect(draw, bar_x, bar_y, bar_w, bar_h, 1.5, 0xFF1D_212C);
-        let filled_w = (bar_w * hp_ratio).max(0.0);
-        if filled_w > 2.0 {
-            draw_rounded_rect(draw, bar_x, bar_y, filled_w, bar_h, 1.5, hp_col);
-        }
-    } else {
-        draw.fill([bar_x, bar_y, bar_w, bar_h], 0xFF1D_212C);
-        let filled_w = (bar_w * hp_ratio).max(0.0);
-        if filled_w > 1.0 {
-            draw.fill([bar_x, bar_y, filled_w, bar_h], hp_col);
-        }
+    let bar_y = y + 24.0;
+    let bar_h = 5.0_f32;
+    draw_rounded_rect(draw, rx, bar_y, rw, bar_h, 2.5, 0x9912_1B2C);
+    let filled_w = (rw * hp_ratio).max(0.0);
+    if filled_w > 3.0 {
+        draw_rounded_rect_gradient(
+            draw,
+            rx,
+            bar_y,
+            filled_w,
+            bar_h,
+            2.5,
+            crate::gui_primitives::lighten(hp_col, 0.22),
+            hp_col,
+        );
     }
 
-    // Row 2: Muted distance + exact HP readout
-    draw.styled_text_scaled(&sub_label, [bar_x, y + 28.0], 0xFF8C_98AB, 0.78, false);
+    draw.styled_text_scaled(&hp_sub, [rx, y + 33.0], 0xFFB0_C2DC, 0.78, false);
+    let pw = draw.styled_text_width_scaled(&pct_txt, 0.78);
+    draw.styled_text_scaled(&pct_txt, [rx + rw - pw, y + 33.0], hp_col, 0.78, false);
 }
 
 /// Skyrim / Apex style top-center Smoked-Obsidian sliding compass bar with Waypoint markers.
@@ -3609,21 +3638,26 @@ fn draw_nametags(
         };
 
         if !is_player_card {
-            // Compact Prism Liquid Glass 3D pill for non-player living mobs
-            let label = format!("{name} | {hp:.0}/{max_hp:.0} HP | {dist:.1}m");
-            let w = draw.styled_text_width(&label) + 12.0;
-            let h = 16.0;
+            // Nurik Frosted Glass 3D Pill for non-player living mobs (zero black, zero side bar!)
+            let label = format!("{name}  {hp:.0} HP  •  {dist:.0}m");
+            let w = draw.styled_text_width_scaled(&label, 0.86) + 22.0;
+            let h = 20.0;
             let tx = (sx - w * 0.5).clamp(2.0, (sw - w - 2.0).max(2.0));
             let ty = (sy - h - 4.0).clamp(2.0, (sh - h - 2.0).max(2.0));
-            draw_rounded_rect(draw, tx, ty, w, h, 4.5, 0xCC0C_111D);
-            draw.fill([tx + 2.0, ty + 2.5, 2.0, h - 5.0], accent);
-            draw.styled_text(&label, [tx + 6.5, ty + 3.0], accent, false);
+            draw_rounded_rect_gradient(draw, tx, ty, w, h, 6.0, 0xD21D_2A42, 0xDC16_2136);
+            draw_rounded_border(draw, tx, ty, w, h, 6.0, 1.0, 0x2CFF_FFFF);
+            crate::gui_primitives::draw_circle(draw, tx + 9.0, ty + h * 0.5 - 1.0, 2.4, accent);
+            draw.styled_text_scaled(&label, [tx + 15.0, ty + 4.0], 0xFFF1_F5F9, 0.86, false);
             let ratio = (hp / max_hp).clamp(0.0, 1.0);
-            draw_rounded_rect(draw, tx + 4.0, ty + h - 2.5, (w - 8.0) * ratio, 1.8, 0.9, health_bar_color(ratio));
+            let bw = (w - 14.0).max(8.0);
+            draw_rounded_rect(draw, tx + 7.0, ty + h - 3.5, bw, 2.0, 1.0, 0x8812_1B2C);
+            if bw * ratio > 1.5 {
+                draw_rounded_rect(draw, tx + 7.0, ty + h - 3.5, bw * ratio, 2.0, 1.0, health_bar_color(ratio));
+            }
             continue;
         }
 
-        // === CLEAN 3D OVERHEAD PLAYER CARD (Name + HP, Cyan Divider + HP Bar, Distance • Ping, 6 Pixel-Art Gear Icons) ===
+        // === NURIK (NURSULTAN) 3D OVERHEAD PLAYER CARD ===
         let _ = (prism_time, prism_intensity, now_ms);
         let mut gear: [String; 6] = if is_self {
             state.local_gear_slots.clone()
@@ -3655,75 +3689,93 @@ fn draw_nametags(
             }
         }
 
-        let hp_num = format!("{:.0}", hp.max(0.0).ceil());
-        let ping_ms = state.server_mspt.max(1.0).round() as u32;
-        let sub_txt = if is_self {
-            format!("F5 • {ping_ms}ms")
+        let hp_num = format!("{:.1} HP", hp.max(0.0));
+        let dist_lbl = if is_self {
+            "SELF".to_string()
         } else {
-            format!("{:.0}m • {ping_ms}ms", dist)
+            format!("{:.0}m", dist)
         };
 
-        let name_w = draw.styled_text_width(&name) + draw.styled_text_width(&hp_num) + 26.0;
-        let card_w = (name_w.max(122.0) * card_scale).clamp(118.0, 178.0);
-        let card_h = (56.0 * card_scale).clamp(48.0, 72.0);
+        let hp_w = draw.styled_text_width_scaled(&hp_num, 0.82);
+        let name_w = draw.styled_text_width(&name) + hp_w + 42.0;
+        let card_w = (name_w.max(142.0) * card_scale).clamp(136.0, 206.0);
+        let card_h = (60.0 * card_scale).clamp(52.0, 78.0);
         let tx = (sx - card_w * 0.5).clamp(4.0, (sw - card_w - 4.0).max(4.0));
-        let ty = (sy - card_h - 6.0).clamp(4.0, (sh - card_h - 4.0).max(4.0));
+        let ty = (sy - card_h - 8.0).clamp(4.0, (sh - card_h - 4.0).max(4.0));
 
-        // Sleek Dark Smoked-Obsidian Card Shell (crisp 5px radius, subtle shadow & architectural rim)
-        draw_rounded_rect(draw, tx - 1.0, ty + 1.0, card_w + 2.0, card_h + 1.0, 5.5, 0x5500_0000);
-        draw_rounded_rect(draw, tx, ty, card_w, card_h, 5.0, 0xD61B_273E);
-        draw_rounded_border(draw, tx, ty, card_w, card_h, 5.0, 1.0, 0x26FF_FFFF);
+        // Nurik Frosted Slate-Navy Capsule + Crisp Glass Rim (ZERO black, ZERO straight lines!)
+        draw_rounded_rect_gradient(draw, tx, ty, card_w, card_h, 8.0, 0xD61D_2A42, 0xE016_2136);
+        draw_rounded_border(draw, tx, ty, card_w, card_h, 8.0, 1.0, 0x34FF_FFFF);
 
-        let pad_x = 8.0 * card_scale;
+        let pad_x = 9.0 * card_scale;
         let hp_ratio = (hp / max_hp).clamp(0.0, 1.0);
         let hp_col = if hp_ratio >= 0.55 {
             0xFF4A_DE80
         } else if hp_ratio >= 0.28 {
-            0xFFFA_CC15
+            0xFFFF_7A1A
         } else {
-            0xFFFB_7185
+            0xFFEF_4444
         };
 
-        // Row 1: Player Name (bright white) + Integer HP (vibrant emerald/amber/coral)
-        let hp_w = draw.styled_text_width(&hp_num);
-        draw.styled_text(&name, [tx + pad_x, ty + 5.0 * card_scale], 0xFFF8_FAFC, false);
-        draw.styled_text(
-            &hp_num,
-            [tx + card_w - pad_x - hp_w, ty + 5.0 * card_scale],
-            hp_col,
-            false,
-        );
+        // Row 1: Glowing status dot + Player Name + Tinted HP Pill
+        crate::gui_primitives::draw_circle(draw, tx + pad_x + 3.0, ty + 11.0 * card_scale, 2.8, accent);
+        draw.styled_text(&name, [tx + pad_x + 10.0, ty + 5.5 * card_scale], 0xFFF8_FAFC, false);
+        let pill_w = hp_w + 10.0;
+        let pill_x = tx + card_w - pad_x - pill_w;
+        let pill_y = ty + 5.0 * card_scale;
+        draw_rounded_rect(draw, pill_x, pill_y, pill_w, 13.0 * card_scale, 4.5, with_alpha(hp_col, 0x2C));
+        draw.styled_text_scaled(&hp_num, [pill_x + 5.0, pill_y + 2.0 * card_scale], hp_col, 0.82, false);
 
-        // Crisp Cyan-Teal Divider Line + Sleek Health Bar directly underneath
+        // Row 2: Smooth Rounded Gradient HP Bar + Muted Distance Tag
         let bar_x = tx + pad_x;
-        let bar_w = (card_w - pad_x * 2.0).max(20.0);
-        let div_y = ty + 16.5 * card_scale;
-        draw.fill([bar_x, div_y, bar_w, 1.0], 0xAA1F_D8C8);
-
-        let bar_y = div_y + 2.5 * card_scale;
-        let bar_h = (2.6 * card_scale).max(2.0);
-        draw_rounded_rect(draw, bar_x, bar_y, bar_w, bar_h, bar_h * 0.5, 0x2E38_4657);
-        if bar_w * hp_ratio > 1.5 {
-            draw_rounded_rect(draw, bar_x, bar_y, bar_w * hp_ratio, bar_h, bar_h * 0.5, hp_col);
+        let dw = draw.styled_text_width_scaled(&dist_lbl, 0.78);
+        let bar_w = (card_w - pad_x * 2.0 - dw - 8.0).max(32.0);
+        let bar_y = ty + 23.0 * card_scale;
+        let bar_h = (4.0 * card_scale).max(3.0);
+        draw_rounded_rect(draw, bar_x, bar_y, bar_w, bar_h, bar_h * 0.5, 0x8812_1B2C);
+        if bar_w * hp_ratio > 2.0 {
+            draw_rounded_rect_gradient(
+                draw,
+                bar_x,
+                bar_y,
+                bar_w * hp_ratio,
+                bar_h,
+                bar_h * 0.5,
+                crate::gui_primitives::lighten(hp_col, 0.22),
+                hp_col,
+            );
         }
-
-        // Row 2: Muted Distance • Ping subtitle (`4m • 15ms`)
-        let sub_y = bar_y + bar_h + 3.5 * card_scale;
         draw.styled_text_scaled(
-            &sub_txt,
-            [bar_x, sub_y],
-            0xFF94_A3B8,
-            0.88 * card_scale.clamp(0.85, 1.15),
+            &dist_lbl,
+            [tx + card_w - pad_x - dw, bar_y - 2.5 * card_scale],
+            0xFF94_A8C4,
+            0.78,
             false,
         );
 
-        // Row 3: 6 Crisp Pixel-Art Minecraft Equipment Icons (Helmet, Chest, Legs, Boots, MainHand, OffHand)
-        let icon_y = ty + card_h - 15.5 * card_scale;
-        let icon_sz = (12.0 * card_scale).clamp(10.0, 16.0);
-        let slot_step = bar_w / 6.0;
+        // Row 3: 6 Frosted Mini Equipment Slots (Helmet, Chest, Legs, Boots, MainHand, OffHand)
+        let tray_w = (card_w - pad_x * 2.0).max(40.0);
+        let icon_y = ty + card_h - 19.0 * card_scale;
+        let slot_sz = (15.0 * card_scale).clamp(12.0, 19.0);
+        let icon_sz = (11.0 * card_scale).clamp(9.0, 15.0);
+        let slot_step = tray_w / 6.0;
         for (slot_i, item_id) in gear.iter().enumerate() {
-            let ix = bar_x + slot_i as f32 * slot_step + (slot_step - icon_sz) * 0.5;
-            draw_gear_pixel_icon(draw, ix, icon_y, icon_sz, slot_i, item_id);
+            let sx_slot = bar_x + slot_i as f32 * slot_step + (slot_step - slot_sz) * 0.5;
+            let has_item = !item_id.is_empty() && item_id != "minecraft:air";
+            draw_rounded_rect(
+                draw,
+                sx_slot,
+                icon_y,
+                slot_sz,
+                slot_sz,
+                4.0,
+                if has_item { 0xCC24_334E } else { 0x5516_2136 },
+            );
+            if has_item {
+                let ix = sx_slot + (slot_sz - icon_sz) * 0.5;
+                let iy = icon_y + (slot_sz - icon_sz) * 0.5;
+                draw_gear_pixel_icon(draw, ix, iy, icon_sz, slot_i, item_id);
+            }
         }
     }
 }
@@ -3984,14 +4036,19 @@ fn draw_waypoint_labels(
             continue;
         };
         let dist = dist_sq_3d(*pos, cam_pos).sqrt();
-        let label = format!("★ {name} [{dist:.0}m]");
-        let w = draw.styled_text_width(&label) + 10.0;
+        let dist_txt = format!("{dist:.0}m");
+        let nw = draw.styled_text_width_scaled(name, 0.88);
+        let dw = draw.styled_text_width_scaled(&dist_txt, 0.80);
+        let w = nw + dw + 28.0;
+        let h = 20.0;
         let tx = (sx - w * 0.5).clamp(2.0, (sw - w - 2.0).max(2.0));
-        let ty = (sy - 14.0).clamp(2.0, (sh - 16.0).max(2.0));
+        let ty = (sy - h - 4.0).clamp(2.0, (sh - h - 2.0).max(2.0));
         let col = with_alpha(*color, 0xFF);
-        draw.fill([tx, ty, w, 13.0], 0xCC0D_1117);
-        draw.fill([tx, ty, 2.0, 13.0], col);
-        draw.styled_text(&label, [tx + 5.0, ty + 2.5], col, true);
+        draw_rounded_rect_gradient(draw, tx, ty, w, h, 6.0, 0xD41D_2A42, 0xDE16_2136);
+        draw_rounded_border(draw, tx, ty, w, h, 6.0, 1.0, with_alpha(col, 0x88));
+        crate::gui_primitives::draw_circle(draw, tx + 9.0, ty + h * 0.5, 2.6, col);
+        draw.styled_text_scaled(name, [tx + 16.0, ty + 4.5], 0xFFF8_FAFC, 0.88, false);
+        draw.styled_text_scaled(&dist_txt, [tx + w - dw - 8.0, ty + 5.0], 0xFF94_A8C4, 0.80, false);
     }
 }
 

@@ -512,8 +512,10 @@ pub fn on_movement_input(
         }
     }
 
-    // SafeWalk: check predicted block directly below edge before stepping off.
-    if state.is_enabled("safe_walk") && !state.is_enabled("fly") && grounded {
+    // SafeWalk + Legit Edge Scaffold: check predicted block directly below edge before stepping off.
+    let legit_scaffold_edge = state.is_enabled("scaffold")
+        && state.get_str("scaffold", "mode", "legit_edge") == "legit_edge";
+    if (state.is_enabled("safe_walk") || legit_scaffold_edge) && !state.is_enabled("fly") && grounded {
         let moving = event.forward.abs() > 0.05 || event.strafe.abs() > 0.05;
         if moving {
             let (dx, dz) =
@@ -532,14 +534,20 @@ pub fn on_movement_input(
         }
     }
 
-    // Speed auto-jump: hop automatically while moving on ground.
+    // Speed Legit BHop / Auto-Jump: 100% Grim-safe vanilla sprint-jump on exact ground ticks.
+    let speed_legit_bhop = state.is_enabled("speed")
+        && state.get_str("speed", "mode", "legit_bhop") == "legit_bhop";
     if state.is_enabled("speed")
         && !state.is_enabled("fly")
-        && state.get_bool("speed", "auto_jump", false)
+        && (speed_legit_bhop || state.get_bool("speed", "auto_jump", true))
         && grounded
         && (event.forward.abs() > 0.05 || event.strafe.abs() > 0.05)
         && !event.sneak
     {
+        if event.forward > 0.05 {
+            event.sprint = true;
+            state.move_state.sprint = true;
+        }
         event.jump = true;
         state.move_state.jump = true;
     }
@@ -606,8 +614,12 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
         }
     }
 
-    // --- Speed (directional W/A/S/D; only decelerate when grounded so knockback/jumps aren't killed) ---
-    if state.is_enabled("speed") && !fly_on && !freecam_on {
+    // --- Speed (boost mode only; legit_bhop uses 100% vanilla sprint-jump in on_movement_input!) ---
+    if state.is_enabled("speed")
+        && !fly_on
+        && !freecam_on
+        && state.get_str("speed", "mode", "legit_bhop") == "boost"
+    {
         let spd = state.get_float("speed", "speed", 0.36).clamp(0.15, 1.20);
         let moving = mv.forward.abs() > 0.05 || mv.strafe.abs() > 0.05;
         let grounded = is_grounded_client(host, level, pos, vel, state);
@@ -649,7 +661,7 @@ pub fn on_client_tick_pre(host: &mut dyn ClientHost, state: &mut DytonState) {
                         }
                     }
                 }
-                if !mlg_done {
+                if !mlg_done && mode != "mlg" {
                     let boost = ((-0.15 - vel[1]) * 0.65).clamp(0.0, 0.85) as f32;
                     if boost.is_finite() && boost > 0.01 {
                         host.push_player([0.0, boost, 0.0]);
@@ -964,6 +976,16 @@ fn tick_scaffold_client(
         } else {
             return;
         }
+    }
+
+    // Legit Edge mode: zero illegal camera flicks! Only selects block & clicks use when player is bridging.
+    if state.get_str("scaffold", "mode", "legit_edge") == "legit_edge" {
+        let _ = host.click_mapping("key.use");
+        if let Ok(mut rt) = runtime().lock() {
+            rt.scaffold_last_place_tick = state.client_tick_count;
+            rt.mod_rotated_this_tick = false;
+        }
+        return;
     }
 
     let orig_rot = player.entity().rotation(host);

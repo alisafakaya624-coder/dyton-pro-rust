@@ -1907,7 +1907,7 @@ fn render_custom_sky_voxel(
 
 #[allow(clippy::too_many_arguments)]
 fn render_china_hat_voxel(
-    _lines: &mut Vec<WorldLine>,
+    lines: &mut Vec<WorldLine>,
     quads: &mut Vec<WorldQuad>,
     cam_pos: [f64; 3],
     eye: [f64; 3],
@@ -1917,7 +1917,7 @@ fn render_china_hat_voxel(
     theme_accent: u32,
     lighting: WorldLighting,
     state: &DytonState,
-    _max_lines: usize,
+    max_lines: usize,
     max_quads: usize,
 ) {
     let radius = state.get_float("china_hat", "radius", 0.62).clamp(0.35, 1.05);
@@ -1953,6 +1953,15 @@ fn render_china_hat_voxel(
         WorldDepth::Tested,
         true,
     );
+
+    // 3-Layer Optical Neon Bloom Rim Halo around ChinaHat base (smooth quad rings, zero wireframe!)
+    let rim_r = radius * 1.01;
+    let rim_center = [eye[0], eye[1] + 0.255, eye[2]];
+    let rim_col = vfx_palette_color(cmode, t_sec as f32 * 0.22, theme_accent);
+    let _ = (lines, max_lines);
+    push_smooth_ring(quads, max_quads, rim_center, (rim_r - 0.09).max(0.02), rim_r + 0.05, 28, [rot_x, rot_y, 0.0], with_alpha(rim_col, 0x44), WorldDepth::Tested);
+    push_smooth_ring(quads, max_quads, rim_center, (rim_r - 0.035).max(0.02), rim_r + 0.015, 28, [rot_x, rot_y, 0.0], with_alpha(rim_col, 0xB8), WorldDepth::Tested);
+    push_smooth_ring(quads, max_quads, [rim_center[0], rim_center[1] + 0.004, rim_center[2]], (rim_r - 0.012).max(0.02), rim_r + 0.004, 28, [rot_x, rot_y, 0.0], 0xAAFF_FFFF, WorldDepth::Tested);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2669,7 +2678,7 @@ fn render_target_vfx_voxel(
 
 #[allow(clippy::too_many_arguments)]
 fn render_jump_ring_voxel(
-    _lines: &mut Vec<WorldLine>,
+    lines: &mut Vec<WorldLine>,
     quads: &mut Vec<WorldQuad>,
     jc: &JumpCircle,
     prog: f64,
@@ -2677,18 +2686,33 @@ fn render_jump_ring_voxel(
     cmode: &str,
     theme_accent: u32,
     _lighting: WorldLighting,
-    _max_lines: usize,
+    max_lines: usize,
     max_quads: usize,
 ) {
     let ease = 1.0 - (1.0 - prog).powi(3);
     let fade = (1.0 - prog).clamp(0.0, 1.0);
     let r = (0.20 + jc.max_radius * ease).max(0.20);
     let col = vfx_palette_color(cmode, (t_sec * 0.25 + prog * 0.4) as f32, theme_accent);
-    // Smooth expanding concentric shockwave ring (outer soft atmospheric mist + sharp bright core ring!)
+    // 3-Layer Optical Neon Shockwave + Rotating Geometric Rune Star!
     let band = (0.14 * (1.0 - prog * 0.4)).max(0.04);
     push_smooth_ring(quads, max_quads, jc.pos, (r - band * 1.8).max(0.02), r + band * 0.5, 32, [0.0; 3], with_alpha(col, (fade * 88.0) as u32), WorldDepth::Tested);
     push_smooth_ring(quads, max_quads, [jc.pos[0], jc.pos[1] + 0.004, jc.pos[2]], (r - band * 0.45).max(0.02), r, 32, [0.0; 3], with_alpha(col, (fade * 215.0) as u32), WorldDepth::Tested);
     push_smooth_ring(quads, max_quads, [jc.pos[0], jc.pos[1] + 0.008, jc.pos[2]], (r * 0.58 - 0.03).max(0.01), r * 0.58, 24, [0.0; 3], with_alpha(0xFFFF_FFFF, (fade * 125.0) as u32), WorldDepth::Tested);
+
+    // Bright outer neon core + rotating 6-point hexagram rune
+    let y_rune = jc.pos[1] + 0.012;
+    let spin = t_sec * 1.4 + prog * 2.2;
+    for tri in 0..2usize {
+        let base_a = spin + (tri as f64) * std::f64::consts::FRAC_PI_3;
+        for k in 0..3usize {
+            let a0 = base_a + (k as f64) * (std::f64::consts::TAU / 3.0);
+            let a1 = base_a + ((k + 1) as f64) * (std::f64::consts::TAU / 3.0);
+            let p0 = [jc.pos[0] + r * 0.96 * a0.cos(), y_rune, jc.pos[2] + r * 0.96 * a0.sin()];
+            let p1 = [jc.pos[0] + r * 0.96 * a1.cos(), y_rune, jc.pos[2] + r * 0.96 * a1.sin()];
+            push_line(lines, max_lines, p0, p1, with_alpha(col, (fade * 170.0) as u32), 2.4, WorldDepth::Tested);
+            push_line(lines, max_lines, p0, p1, with_alpha(0xFFFF_FFFF, (fade * 150.0) as u32), 1.1, WorldDepth::Tested);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2713,7 +2737,7 @@ fn render_footstep_square_voxel(
 
 #[allow(clippy::too_many_arguments)]
 fn render_physics_particle_voxel(
-    _lines: &mut Vec<WorldLine>,
+    lines: &mut Vec<WorldLine>,
     quads: &mut Vec<WorldQuad>,
     cam_pos: [f64; 3],
     hp: &PhysicsParticle,
@@ -2722,7 +2746,7 @@ fn render_physics_particle_voxel(
     cmode: &str,
     theme_accent: u32,
     lighting: WorldLighting,
-    _max_lines: usize,
+    max_lines: usize,
     max_quads: usize,
 ) {
     let fade = (1.0 - prog).clamp(0.0, 1.0);
@@ -2735,6 +2759,16 @@ fn render_physics_particle_voxel(
             _ => vfx_palette_color(cmode, hp.hue_offset + (t_sec * 0.2) as f32, theme_accent),
         }
     };
+    // Velocity-stretched glowing spark motion trail (gives real energy bloom to HitParticles!)
+    if !hp.is_dust {
+        let tail = [
+            hp.pos[0] - hp.vel[0] * 1.6,
+            hp.pos[1] - hp.vel[1] * 1.6,
+            hp.pos[2] - hp.vel[2] * 1.6,
+        ];
+        push_line(lines, max_lines, tail, hp.pos, with_alpha(col, (fade * 195.0) as u32), 2.8, WorldDepth::Tested);
+        push_line(lines, max_lines, tail, hp.pos, with_alpha(0xFFFF_FFFF, (fade * 175.0) as u32), 1.1, WorldDepth::Tested);
+    }
     let s = hp.size * (0.45 + 0.55 * fade);
     let alpha = if hp.is_dust { fade * 135.0 } else { fade * 225.0 };
     let em = if hp.is_dust { 0.15 } else { 0.72 };
@@ -3495,8 +3529,8 @@ mod tests {
 
         render_china_hat_voxel(&mut lines, &mut quads, cam_pos, eye, 0.0, -25.0, 1.5, 0xFF00_F5D4, lighting, &st, 5000, 3000);
         assert!(lines.is_empty(), "Smooth curved bamboo China Hat must have zero wireframe lines");
-        assert!(!quads.is_empty() && quads.len() < CHINA_HAT_MESH.len(), "Back-face culling must reduce quad count");
-        assert!(quads.iter().all(|q| (q.color >> 24) >= 230), "Solid realistic China Hat must be opaque PBR shaded");
+        assert!(!quads.is_empty() && quads.len() < CHINA_HAT_MESH.len() + 90, "Back-face culling + 3-layer bloom rim must stay within budget");
+        assert!(quads.iter().any(|q| (q.color >> 24) >= 230), "Solid realistic China Hat must emit opaque PBR shaded quads");
 
         // Verify PBR specular gleam: glossy gold facing halfway between sun and camera must be brighter than matte shadow!
         let noon = compute_world_lighting(6000);

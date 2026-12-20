@@ -1462,15 +1462,19 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             SettingDef::enum_opt("mode", "Mode", "Flight mode", "both", &["both", "abilities", "velocity"]),
         ],
         "speed" => vec![
-            SettingDef::float_opt("speed", "Speed", "Move speed", 0.29, 0.15, 0.65, 0.02),
-            SettingDef::bool_opt("auto_jump", "AutoJump", "Jump while moving", false),
+            SettingDef::enum_opt("mode", "Mode", "Speed mode (legit_bhop = Grim-safe)", "legit_bhop", &["legit_bhop", "boost"]),
+            SettingDef::float_opt("speed", "Speed", "Move speed (boost mode)", 0.29, 0.15, 0.65, 0.02),
+            SettingDef::bool_opt("auto_jump", "AutoJump", "Jump while moving", true),
+        ],
+        "scaffold" => vec![
+            SettingDef::enum_opt("mode", "Mode", "Scaffold mode (legit_edge = Grim-safe)", "legit_edge", &["legit_edge", "flick"]),
         ],
         "step" => vec![
             SettingDef::float_opt("height", "Height", "Step height", 1.25, 0.6, 2.5, 0.15),
         ],
         "no_fall" => vec![
             SettingDef::float_opt("min_fall_velocity", "Threshold", "Min fall speed", -0.35, -2.0, -0.15, 0.05),
-            SettingDef::enum_opt("mode", "Mode", "NoFall mode", "cancel", &["cancel", "dampen", "both"]),
+            SettingDef::enum_opt("mode", "Mode", "NoFall mode (mlg = Grim-safe water clutch)", "mlg", &["mlg", "cancel", "dampen", "both"]),
         ],
         "boat_steer" => vec![
             SettingDef::float_opt("speed", "Speed", "Boat speed", 0.45, 0.15, 1.50, 0.05),
