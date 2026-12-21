@@ -996,40 +996,100 @@ fn build_bayonet(
 
 /// Renders a sleek CS2/Valorant first-person tactical forearm + fingerless carbon glove
 /// gripping the knife handle, plus a left support hand during `F` Inspect!
-#[allow(dead_code)]
-fn build_tactical_arm_and_glove(
+// ============================================================================
+// Blender-Style Cubic-Eased Keyframe Track Evaluator & 2-Bone Arm/Wrist Rig
+// ============================================================================
+
+#[derive(Clone, Copy)]
+struct RigKeyframe {
+    t: f64,
+    arm_pos: [f64; 3],
+    arm_rot: [f64; 3],   // (rx, ry, rz) radians
+    knife_pos: [f64; 3], // local offset from wrist/hand (non-zero during Bayonet toss!)
+    knife_rot: [f64; 3], // extra knife rotation relative to hand (Karambit spin / Bayonet flip)
+    handle_a: f64,       // Butterfly safe handle pivot (rad)
+    handle_b: f64,       // Butterfly bite handle pivot (rad)
+}
+
+#[inline]
+fn smoothstep(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+fn lerp_f64(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+#[inline]
+fn lerp3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
+    [
+        lerp_f64(a[0], b[0], t),
+        lerp_f64(a[1], b[1], t),
+        lerp_f64(a[2], b[2], t),
+    ]
+}
+
+fn eval_track(keys: &[RigKeyframe], t: f64) -> RigKeyframe {
+    if keys.is_empty() {
+        return RigKeyframe {
+            t: 0.0,
+            arm_pos: [0.0; 3],
+            arm_rot: [0.0; 3],
+            knife_pos: [0.0; 3],
+            knife_rot: [0.0; 3],
+            handle_a: 0.0,
+            handle_b: 0.0,
+        };
+    }
+    if t <= keys[0].t {
+        return keys[0];
+    }
+    for w in keys.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if t <= b.t {
+            let span = (b.t - a.t).max(1e-5);
+            let u = smoothstep((t - a.t) / span);
+            return RigKeyframe {
+                t,
+                arm_pos: lerp3(a.arm_pos, b.arm_pos, u),
+                arm_rot: lerp3(a.arm_rot, b.arm_rot, u),
+                knife_pos: lerp3(a.knife_pos, b.knife_pos, u),
+                knife_rot: lerp3(a.knife_rot, b.knife_rot, u),
+                handle_a: lerp_f64(a.handle_a, b.handle_a, u),
+                handle_b: lerp_f64(a.handle_b, b.handle_b, u),
+            };
+        }
+    }
+    *keys.last().unwrap()
+}
+
+/// Renders a clean Minecraft-proportioned 3D Right Arm (sleeve + cuff + hand gripping the knife)
+/// parented directly to the animated arm bone so the arm moves in 100% sync with every flip/slash!
+fn build_animated_mc_arm(
     arm_vs: &ViewSpace,
-    inspect_env: f64,
     quads: &mut Vec<WorldQuad>,
     lines: &mut Vec<WorldLine>,
     max_q: usize,
     max_l: usize,
 ) {
-    let sleeve = 0xFF0E_0E11;
-    let glove = 0xFF17_171C;
-    let knuckle = 0xFFF9_7316;
-    let cuff = 0xFF24_242B;
+    let sleeve = 0xFF14_1418;
+    let cuff = 0xFFF9_7316;
+    let skin = 0xFFC8_946E;
+    let skin_dark = 0xFFA8_7654;
 
-    // 1. Right Forearm Sleeve extending down-back into bottom-right of screen
-    arm_vs.push_box(quads, max_q, -0.028, -0.34, -0.22, 0.036, -0.14, -0.03, sleeve);
-    // Cuff band
-    arm_vs.push_box(quads, max_q, -0.030, -0.15, -0.055, 0.038, -0.125, -0.015, cuff);
-    // 2. Gloved Palm gripping handle
-    arm_vs.push_box(quads, max_q, -0.025, -0.125, -0.036, 0.028, -0.038, 0.022, glove);
-    // Wrapped fingers (4 knuckles) + orange tactical carbon guard strip
-    arm_vs.push_box(quads, max_q, -0.028, -0.105, 0.016, 0.022, -0.044, 0.032, glove);
-    arm_vs.push_box(quads, max_q, -0.029, -0.098, 0.028, 0.023, -0.050, 0.036, knuckle);
-    // Thumb braced on upper spine
-    arm_vs.push_box(quads, max_q, -0.030, -0.052, -0.022, -0.014, -0.018, 0.018, glove);
-    arm_vs.push_line(lines, max_l, [-0.029, -0.140, -0.015], [0.037, -0.140, -0.015], 0xFFF9_7316, 2.0);
-
-    // 3. Left Support Hand rises into bottom-left on `F` Inspect (CS2/Valorant cinematic!)
-    if inspect_env > 0.05 {
-        let ly = -0.32 + inspect_env * 0.14;
-        arm_vs.push_box(quads, max_q, -0.42, ly - 0.12, -0.16, -0.34, ly + 0.02, -0.02, sleeve);
-        arm_vs.push_box(quads, max_q, -0.41, ly + 0.02, -0.04, -0.34, ly + 0.09, 0.02, glove);
-        arm_vs.push_box(quads, max_q, -0.41, ly + 0.04, 0.015, -0.34, ly + 0.08, 0.025, knuckle);
-    }
+    // 1. Forearm sleeve extending back-down toward right shoulder
+    arm_vs.push_box(quads, max_q, -0.042, -0.34, -0.055, 0.042, -0.145, 0.032, sleeve);
+    // 2. Crisp flat orange sleeve cuff
+    arm_vs.push_box(quads, max_q, -0.044, -0.148, -0.057, 0.044, -0.130, 0.034, cuff);
+    // 3. Wrist & Fist gripping the knife handle cleanly
+    arm_vs.push_box(quads, max_q, -0.038, -0.130, -0.048, 0.038, -0.036, 0.028, skin);
+    // Curled fingers wrapping around the front of the handle
+    arm_vs.push_box(quads, max_q, -0.040, -0.108, 0.018, 0.032, -0.046, 0.040, skin_dark);
+    // Thumb resting cleanly on upper grip
+    arm_vs.push_box(quads, max_q, -0.042, -0.054, -0.022, -0.018, -0.020, 0.022, skin);
+    arm_vs.push_line(lines, max_l, [-0.044, -0.139, 0.034], [0.044, -0.139, 0.034], cuff, 2.0);
 }
 
 /// Minimal CS2/Valorant FPS 2D overlay: dynamic 4-tick crosshair + bottom-right weapon badge.
@@ -1195,108 +1255,133 @@ pub fn on_render_level_stage(
     };
 
     let t_sec = now as f64 * 0.001;
-    // Screenshot-matched native viewmodel framing: gripped cleanly at the Minecraft right hand,
-    // blade angled diagonally UP-LEFT across lower-center-right (no fake forearm clutter!).
-    let mut off = [
-        0.16 + (walk_ph).cos() * 0.008 - sway_y * 0.0032 - sprint_b * 0.03,
-        -0.17 + (walk_ph * 2.0).sin() * 0.006 + (t_sec * 2.1).sin() * 0.003 + sway_p * 0.0028 - land_dip * 0.048 - sprint_b * 0.025,
-        0.35 - sprint_b * 0.02,
+    // Base right-hand viewmodel root pose (arm + knife move as ONE unified skeletal rig!)
+    let mut arm_off = [
+        0.19 + (walk_ph).cos() * 0.011 - sway_y * 0.0036 - sprint_b * 0.035,
+        -0.18 + (walk_ph * 2.0).sin() * 0.009 + (t_sec * 2.1).sin() * 0.004 + sway_p * 0.0032
+            - land_dip * 0.060
+            - sprint_b * 0.030,
+        0.38 - sprint_b * 0.02,
     ];
-    let mut rx = 0.16 + sprint_b * 0.25;
-    let mut ry = -0.22 - sprint_b * 0.18;
-    let mut rz = 1.02 - strafe_r * 0.12;
+    let mut arm_rx = 0.18 + sprint_b * 0.28;
+    let mut arm_ry = -0.26 - sprint_b * 0.20;
+    let mut arm_rz = 0.96 - strafe_r * 0.16;
+
+    let mut knife_rel_pos = [0.0_f64; 3];
+    let mut knife_rel_rot = [0.0_f64; 3];
     let mut handle_a = 0.0_f64;
     let mut handle_b = 0.0_f64;
 
-    // 1. Pullout Animation
+    // 1. Pullout Animation (Arm sweeps up + knife snaps into place)
     if let Some(p) = pullout_t {
         let ease = 1.0 - (1.0 - p).powi(3);
-        off[1] -= (1.0 - ease) * 0.24;
-        rx += (1.0 - ease) * 1.4;
+        arm_off[1] -= (1.0 - ease) * 0.26;
+        arm_rx += (1.0 - ease) * 0.85;
         match spec.family {
-            KnifeFamily::Karambit => rx += (1.0 - ease) * TAU,
+            KnifeFamily::Karambit => knife_rel_rot[0] += (1.0 - ease) * TAU,
             KnifeFamily::Butterfly => {
                 let open = ((1.0 - p) * PI).sin();
-                handle_a = -open * 2.6;
-                handle_b = open * 2.6;
-                rz += (1.0 - ease) * TAU * 0.5;
+                handle_a = -open * 2.65;
+                handle_b = open * 2.65;
+                arm_rz += open * 0.45;
+                knife_rel_rot[2] += (1.0 - ease) * PI;
             }
-            KnifeFamily::Bayonet => rx += (1.0 - ease) * TAU * 0.75,
+            KnifeFamily::Bayonet => knife_rel_rot[0] += (1.0 - ease) * TAU * 0.75,
         }
     }
 
-    // 2. Signature Inspect Animation (`F` key!)
+    // 2. Blender-Style Keyframed Inspect Animations (`F` key!) — ARM + WRIST + KNIFE MOVE TOGETHER!
     if let Some(t) = inspect_t {
-        let env = (t * PI).sin();
-        off[0] -= env * 0.08;
-        off[1] += env * 0.05;
-        off[2] -= env * 0.04;
-        match spec.family {
+        let kf = match spec.family {
             KnifeFamily::Karambit => {
-                // Iconic CS2 continuous 360° finger-ring spin!
-                let spin = if t < 0.65 {
-                    (t / 0.65) * TAU * 2.5
-                } else {
-                    TAU * 2.5 + ((t - 0.65) / 0.35 * PI).sin() * 0.35
-                };
-                rx += spin;
-                ry += env * 0.65;
+                const KEYS: [RigKeyframe; 5] = [
+                    RigKeyframe { t: 0.00, arm_pos: [0.0, 0.0, 0.0], arm_rot: [0.0, 0.0, 0.0], knife_pos: [0.0; 3], knife_rot: [0.0; 3], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.16, arm_pos: [-0.07, 0.06, -0.02], arm_rot: [0.22, 0.35, -0.35], knife_pos: [0.0; 3], knife_rot: [0.8, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.62, arm_pos: [-0.09, 0.08, -0.03], arm_rot: [-0.15, 0.55, -0.20], knife_pos: [0.0; 3], knife_rot: [TAU * 2.5, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.84, arm_pos: [-0.06, 0.04, -0.01], arm_rot: [0.18, 0.75, -0.42], knife_pos: [0.0; 3], knife_rot: [TAU * 2.5 + 0.25, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 1.00, arm_pos: [0.0, 0.0, 0.0], arm_rot: [0.0, 0.0, 0.0], knife_pos: [0.0; 3], knife_rot: [TAU * 2.5, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                ];
+                eval_track(&KEYS, t)
             }
             KnifeFamily::Butterfly => {
-                // Real Y2K / Zen Rollover: split handles swing ±165° and snap!
-                let phase = (t * TAU * 2.0).sin();
-                handle_a = phase * 2.75;
-                handle_b = -phase * 2.75;
-                rz += t * TAU * 2.0;
-                ry += env * 0.55;
+                const KEYS: [RigKeyframe; 6] = [
+                    RigKeyframe { t: 0.00, arm_pos: [0.0, 0.0, 0.0], arm_rot: [0.0, 0.0, 0.0], knife_pos: [0.0; 3], knife_rot: [0.0; 3], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.18, arm_pos: [0.03, 0.05, -0.02], arm_rot: [0.25, 0.20, -0.55], knife_pos: [0.0; 3], knife_rot: [0.0, 0.0, 1.4], handle_a: 2.75, handle_b: -2.75 },
+                    RigKeyframe { t: 0.44, arm_pos: [-0.11, 0.08, -0.03], arm_rot: [-0.20, 0.50, 0.45], knife_pos: [0.0; 3], knife_rot: [0.0, 0.0, TAU], handle_a: -2.75, handle_b: 2.75 },
+                    RigKeyframe { t: 0.70, arm_pos: [-0.02, 0.06, -0.02], arm_rot: [0.28, 0.35, -0.45], knife_pos: [0.0; 3], knife_rot: [0.0, 0.0, TAU * 1.85], handle_a: 2.4, handle_b: -2.4 },
+                    RigKeyframe { t: 0.86, arm_pos: [-0.05, 0.03, -0.01], arm_rot: [0.10, 0.45, -0.15], knife_pos: [0.0; 3], knife_rot: [0.0, 0.0, TAU * 2.0], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 1.00, arm_pos: [0.0, 0.0, 0.0], arm_rot: [0.0, 0.0, 0.0], knife_pos: [0.0; 3], knife_rot: [0.0, 0.0, TAU * 2.0], handle_a: 0.0, handle_b: 0.0 },
+                ];
+                eval_track(&KEYS, t)
             }
             KnifeFamily::Bayonet => {
-                // M9 Bayonet palm-toss 360° flip + reflective tilt
-                let flip = if t < 0.55 {
-                    let u = t / 0.55;
-                    off[1] += (u * PI).sin() * 0.11;
-                    u * TAU
-                } else {
-                    TAU
-                };
-                rx += flip;
-                ry += env * 0.95;
+                const KEYS: [RigKeyframe; 6] = [
+                    RigKeyframe { t: 0.00, arm_pos: [0.0, 0.0, 0.0], arm_rot: [0.0, 0.0, 0.0], knife_pos: [0.0; 3], knife_rot: [0.0; 3], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.14, arm_pos: [-0.03, -0.05, 0.0], arm_rot: [0.35, 0.15, -0.10], knife_pos: [0.0; 3], knife_rot: [0.0; 3], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.36, arm_pos: [-0.07, 0.06, -0.02], arm_rot: [-0.30, 0.40, -0.25], knife_pos: [0.0, 0.16, 0.0], knife_rot: [PI, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.58, arm_pos: [-0.06, -0.04, -0.01], arm_rot: [0.22, 0.45, -0.20], knife_pos: [0.0, 0.0, 0.0], knife_rot: [TAU, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 0.80, arm_pos: [-0.06, 0.04, -0.02], arm_rot: [0.10, 0.85, -0.35], knife_pos: [0.0; 3], knife_rot: [TAU, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                    RigKeyframe { t: 1.00, arm_pos: [0.0, 0.0, 0.0], arm_rot: [0.0, 0.0, 0.0], knife_pos: [0.0; 3], knife_rot: [TAU, 0.0, 0.0], handle_a: 0.0, handle_b: 0.0 },
+                ];
+                eval_track(&KEYS, t)
             }
-        }
+        };
+        arm_off = add3(arm_off, kf.arm_pos);
+        arm_rx += kf.arm_rot[0];
+        arm_ry += kf.arm_rot[1];
+        arm_rz += kf.arm_rot[2];
+        knife_rel_pos = kf.knife_pos;
+        knife_rel_rot = kf.knife_rot;
+        handle_a = kf.handle_a;
+        handle_b = kf.handle_b;
     }
 
-    // 3. Attack / Slash Animation
+    // 3. Aggressive Diagonal Arm + Wrist Slash Animation (Left Click)
     if let Some(s) = slash_t {
         let arc = (s * PI).sin();
         let dir = if slash_alt { 1.0 } else { -1.0 };
-        off[0] -= arc * 0.28 * dir;
-        off[1] -= arc * 0.06;
-        off[2] += arc * 0.14;
-        rx += arc * 1.15;
-        rz += arc * 1.35 * dir;
+        arm_off[0] -= arc * 0.30 * dir;
+        arm_off[1] -= arc * 0.07;
+        arm_off[2] += arc * 0.14;
+        arm_rx += arc * 1.10;
+        arm_rz += arc * 1.25 * dir;
         if spec.family == KnifeFamily::Butterfly {
             handle_a = arc * 0.35;
             handle_b = -arc * 0.35;
         }
     }
 
+    let arm_vs = ViewSpace {
+        origin: cam.position,
+        right,
+        up,
+        fwd,
+        offset: arm_off,
+        rx: arm_rx,
+        ry: arm_ry,
+        rz: arm_rz,
+        scale: user_scale,
+    };
+
     let vs = ViewSpace {
         origin: cam.position,
         right,
         up,
         fwd,
-        offset: off,
-        rx,
-        ry,
-        rz,
+        offset: add3(arm_off, knife_rel_pos),
+        rx: arm_rx + knife_rel_rot[0],
+        ry: arm_ry + knife_rel_rot[1],
+        rz: arm_rz + knife_rel_rot[2],
         scale: user_scale,
     };
 
     let mut quads = Vec::with_capacity(420);
     let mut lines = Vec::with_capacity(96);
 
-    // Watertight 3D Knife Mesh aligned directly to the Minecraft right hand
-    // (or optional custom .OBJ if `use_custom_obj` enabled)
+    // 1. Keyframed 3D Minecraft Arm + Wrist (moves 100% in sync with every inspect/pullout/slash!)
+    build_animated_mc_arm(&arm_vs, &mut quads, &mut lines, max_q, max_l);
+
+    // 2. Watertight 3D Knife Mesh gripped in the animated hand
     let use_obj = state.get_bool("knife_vfx", "use_custom_obj", false);
     if !use_obj || !draw_loaded_obj_if_present(model_id, &vs, spec, &mut quads, max_q) {
         match spec.family {
