@@ -1831,9 +1831,9 @@ fn render_custom_sky_voxel(
     max_lines: usize,
     max_quads: usize,
 ) {
-    let style = state.get_str("custom_sky", "style", "aurora");
+    let style = state.get_str("custom_sky", "style", "amber_caustics");
     let dome_r = (cam_far * 0.72).clamp(85.0, 220.0);
-    let _ = (quads, max_quads, theme_accent, lighting);
+    let _ = (theme_accent, lighting);
 
     let sph = |az: f64, el: f64, r: f64| -> [f64; 3] {
         let ce = el.cos();
@@ -1843,6 +1843,53 @@ fn render_custom_sky_voxel(
             cam_pos[2] + r * ce * az.sin(),
         ]
     };
+
+    // Amber / Golden Silk Caustics 3D Sky Dome (works even with shaders OFF at 60+ FPS!)
+    if style == "amber_caustics" {
+        let az_segs = 28usize;
+        let el_segs = 11usize;
+        let r = dome_r * 0.96;
+        let flow = t_sec * 0.16;
+
+        let caustic_color = |az: f64, el: f64| -> u32 {
+            // Smooth domain-warped silk caustic filaments across the entire sky hemisphere
+            let u = az * 2.0 + (el * 3.8 + flow).sin() * 0.75;
+            let v = el * 4.5 + (az * 3.0 - flow * 0.85).cos() * 0.65;
+            let w1 = (u.sin() * (v * 1.15 + flow).cos() + (u * 0.7 - v * 0.9).sin()).abs();
+            let w2 = ((u * 1.6 + v * 1.3 - flow * 1.2).sin() * 0.5 + (v * 2.1 + u.cos()).cos() * 0.5).abs();
+            let ridge1 = (1.0 - w1.clamp(0.0, 1.0)).powf(2.2);
+            let ridge2 = (1.0 - w2.clamp(0.0, 1.0)).powf(2.6);
+            let glow = (ridge1 * 0.68 + ridge2 * 0.52).clamp(0.0, 1.0);
+            // Rich burnt-bronze base -> warm caramel amber -> luminous honey-gold caustic highlights
+            let horizon_warm = (1.0 - (el / 1.45).clamp(0.0, 1.0)) * 0.18;
+            let t = (glow + horizon_warm).clamp(0.0, 1.0);
+            let r_ch = (42.0 + t * 212.0).clamp(0.0, 255.0) as u32;
+            let g_ch = (18.0 + t.powf(1.25) * 176.0).clamp(0.0, 255.0) as u32;
+            let b_ch = (5.0 + t.powf(2.1) * 104.0).clamp(0.0, 255.0) as u32;
+            0xFF00_0000 | (r_ch << 16) | (g_ch << 8) | b_ch
+        };
+
+        for ei in 0..el_segs {
+            let el0 = -0.06 + (ei as f64 / el_segs as f64) * (std::f64::consts::FRAC_PI_2 + 0.04);
+            let el1 = -0.06 + ((ei + 1) as f64 / el_segs as f64) * (std::f64::consts::FRAC_PI_2 + 0.04);
+            let el_mid = (el0 + el1) * 0.5;
+            for ai in 0..az_segs {
+                if quads.len() >= max_quads {
+                    break;
+                }
+                let az0 = std::f64::consts::TAU * (ai as f64 / az_segs as f64);
+                let az1 = std::f64::consts::TAU * ((ai + 1) as f64 / az_segs as f64);
+                let az_mid = (az0 + az1) * 0.5;
+                let col = caustic_color(az_mid, el_mid);
+                let p00 = sph(az0, el0, r);
+                let p10 = sph(az1, el0, r);
+                let p11 = sph(az1, el1, r);
+                let p01 = sph(az0, el1, r);
+                quads.push(WorldQuad::new([p00, p10, p11, p01], col, WorldDepth::Tested));
+            }
+        }
+        return;
+    }
 
     // If no DYTON WGSL shaderpack is active, render a clean lightweight 3D twinkling starfield
     // (no floating wavy ribbon lines) so shaderless CustomSky stays sharp and fast.
@@ -3512,10 +3559,10 @@ mod tests {
         let dark_bot = shade_pbr_quad(gold, [0.0, -1.0, 0.0], [0.0, -0.98, 0.2], 1.0, noon);
         assert!(((lit_top >> 16) & 0xFF) > ((dark_bot >> 16) & 0xFF) + 40, "PBR specular & directional shading must produce real contrast");
 
-        // Verify zero-block GPU sky delegation (all cosmic skies delegate cleanly to 1920x1080 WGSL shader!)
+        // Verify Amber Caustics 3D sky dome renders cleanly even without a shaderpack
         let mut sky_quads = Vec::new();
         render_custom_sky_voxel(&mut lines, &mut sky_quads, eye, 256.0, 1.5, 0xFF00_F5D4, lighting, &st, 5000, 4500);
-        assert!(sky_quads.is_empty(), "GPU WGSL skies must emit 0 blocky CPU dome quads");
+        assert!(!sky_quads.is_empty(), "amber_caustics must emit smooth 3D golden caustic dome quads");
 
         for style_name in ["saturn", "black_hole", "blood_eclipse", "solar_system"] {
             if let Some(m) = st.get_module_mut("custom_sky") {

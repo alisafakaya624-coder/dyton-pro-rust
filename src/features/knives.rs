@@ -156,13 +156,13 @@ fn spec_for(id: &str) -> KnifeSpec {
         },
         "butterfly_rgx" => KnifeSpec {
             family: KnifeFamily::Butterfly,
-            blade_base: 0xFF18_181C,
-            blade_tip: 0xFF27_272E,
-            edge_glow: 0xFFF9_7316,
-            handle_col: 0xFF11_1114,
-            guard_col: 0xFFFF_FFFF,
+            blade_base: 0xFF0E_1018,
+            blade_tip: 0xFF2B_3248,
+            edge_glow: 0xFFE2_E8F0,
+            handle_col: 0xFF10_1114,
+            guard_col: 0xFF94_A3B8,
             spiky: false,
-            tanto: true,
+            tanto: false,
             skeleton_core: true,
         },
         "butterfly_cyber" => KnifeSpec {
@@ -996,6 +996,7 @@ fn build_bayonet(
 
 /// Renders a sleek CS2/Valorant first-person tactical forearm + fingerless carbon glove
 /// gripping the knife handle, plus a left support hand during `F` Inspect!
+#[allow(dead_code)]
 fn build_tactical_arm_and_glove(
     arm_vs: &ViewSpace,
     inspect_env: f64,
@@ -1194,22 +1195,18 @@ pub fn on_render_level_stage(
     };
 
     let t_sec = now as f64 * 0.001;
-    // True CS2 / Valorant FPS right-hand viewmodel framing: closer, angled inward, reactive to strafe/sprint/landing!
+    // Screenshot-matched native viewmodel framing: gripped cleanly at the Minecraft right hand,
+    // blade angled diagonally UP-LEFT across lower-center-right (no fake forearm clutter!).
     let mut off = [
-        0.21 + (walk_ph).cos() * 0.009 - sway_y * 0.0036 - sprint_b * 0.04,
-        -0.19 + (walk_ph * 2.0).sin() * 0.007 + (t_sec * 2.1).sin() * 0.004 + sway_p * 0.0030 - land_dip * 0.055 - sprint_b * 0.035,
-        0.37 - sprint_b * 0.02,
+        0.16 + (walk_ph).cos() * 0.008 - sway_y * 0.0032 - sprint_b * 0.03,
+        -0.17 + (walk_ph * 2.0).sin() * 0.006 + (t_sec * 2.1).sin() * 0.003 + sway_p * 0.0028 - land_dip * 0.048 - sprint_b * 0.025,
+        0.35 - sprint_b * 0.02,
     ];
-    let mut rx = 0.28 + sprint_b * 0.32;
-    let mut ry = -0.52 - sprint_b * 0.25;
-    let mut rz = -0.22 - strafe_r * 0.14;
+    let mut rx = 0.16 + sprint_b * 0.25;
+    let mut ry = -0.22 - sprint_b * 0.18;
+    let mut rz = 1.02 - strafe_r * 0.12;
     let mut handle_a = 0.0_f64;
     let mut handle_b = 0.0_f64;
-    let arm_base_off = off;
-    let arm_base_rx = rx;
-    let arm_base_ry = ry;
-    let arm_base_rz = rz;
-    let inspect_env = inspect_t.map(|t| (t * PI).sin()).unwrap_or(0.0);
 
     // 1. Pullout Animation
     if let Some(p) = pullout_t {
@@ -1295,29 +1292,11 @@ pub fn on_render_level_stage(
         scale: user_scale,
     };
 
-    let arm_vs = ViewSpace {
-        origin: cam.position,
-        right,
-        up,
-        fwd,
-        offset: [
-            arm_base_off[0] + (off[0] - arm_base_off[0]) * 0.55,
-            arm_base_off[1] + (off[1] - arm_base_off[1]) * 0.55,
-            arm_base_off[2] + (off[2] - arm_base_off[2]) * 0.55,
-        ],
-        rx: arm_base_rx + (rx - arm_base_rx).clamp(-0.6, 0.6) * 0.35,
-        ry: arm_base_ry + (ry - arm_base_ry).clamp(-0.6, 0.6) * 0.35,
-        rz: arm_base_rz + (rz - arm_base_rz).clamp(-0.6, 0.6) * 0.35,
-        scale: user_scale,
-    };
-
     let mut quads = Vec::with_capacity(420);
     let mut lines = Vec::with_capacity(96);
 
-    // 1. Tactical FPS Glove & Forearm (always aligned cleanly to the grip!)
-    build_tactical_arm_and_glove(&arm_vs, inspect_env, &mut quads, &mut lines, max_q, max_l);
-
-    // 2. Watertight 3D Knife Mesh (or optional custom .OBJ if `use_custom_obj` enabled)
+    // Watertight 3D Knife Mesh aligned directly to the Minecraft right hand
+    // (or optional custom .OBJ if `use_custom_obj` enabled)
     let use_obj = state.get_bool("knife_vfx", "use_custom_obj", false);
     if !use_obj || !draw_loaded_obj_if_present(model_id, &vs, spec, &mut quads, max_q) {
         match spec.family {

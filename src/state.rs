@@ -1618,9 +1618,10 @@ fn default_settings_for(id: &str) -> Vec<SettingDef> {
             SettingDef::enum_opt(
                 "style",
                 "Sky",
-                "GPU WGSL + 3D Fallback Sky (17 scenes)",
-                "aurora",
+                "GPU WGSL + 3D Sky Dome (18 scenes)",
+                "amber_caustics",
                 &[
+                    "amber_caustics",
                     "aurora",
                     "nebula",
                     "plasma",
