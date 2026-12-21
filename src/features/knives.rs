@@ -224,11 +224,11 @@ fn spec_for(id: &str) -> KnifeSpec {
         },
         "bayonet_tactical" => KnifeSpec {
             family: KnifeFamily::Bayonet,
-            blade_base: 0xFF11_1114,
-            blade_tip: 0xFF20_2026,
+            blade_base: 0xFF28_2C36,
+            blade_tip: 0xFF47_5569,
             edge_glow: 0xFFF9_7316,
-            handle_col: 0xFF0A_0A0C,
-            guard_col: 0xFFFF_FFFF,
+            handle_col: 0xFF14_151A,
+            guard_col: 0xFFE2_E8F0,
             spiky: true,
             tanto: true,
             skeleton_core: false,
@@ -730,11 +730,12 @@ fn parse_obj_mesh(raw: &str, max_faces: usize) -> Option<LoadedObjMesh> {
         .iter()
         .map(|&v| {
             let d = [v[0] - center[0], v[1] - center[1], v[2] - center[2]];
-            [d[thin_ax] * scale, d[long_ax] * scale, d[mid_ax] * scale]
+            // Broadside-aligned: thin -> X, length -> Y, wide blade profile -> Z (matches procedural knives!)
+            [d[thin_ax] * scale * 1.45, d[long_ax] * scale * 1.15, d[mid_ax] * scale * 1.25]
         })
         .collect();
 
-    let step = (raw_faces.len() / max_faces.max(64)).max(1);
+    let step = (raw_faces.len() / max_faces.max(128)).max(1);
     let mut faces = Vec::with_capacity(raw_faces.len().min(max_faces + 16));
     for (idx, &[a, b, c, d]) in raw_faces.iter().enumerate() {
         if step > 1 && idx % step != 0 {
@@ -769,7 +770,7 @@ fn draw_loaded_obj_if_present(
     let entry = cache.entry(model_id.to_string()).or_insert_with(|| {
         let path = knives_dir().join(format!("{model_id}.obj"));
         let raw = fs::read_to_string(&path).ok()?;
-        parse_obj_mesh(&raw, 420)
+        parse_obj_mesh(&raw, 900)
     });
     let Some(mesh) = entry.as_ref() else {
         return false;
@@ -1195,8 +1196,8 @@ pub fn on_render_level_stage(
         return;
     };
     let usage = event.draw.usage();
-    let max_q = usage.quad_capacity.saturating_sub(usage.quads).min(460) as usize;
-    let max_l = usage.line_capacity.saturating_sub(usage.lines).min(180) as usize;
+    let max_q = usage.quad_capacity.saturating_sub(usage.quads).min(960) as usize;
+    let max_l = usage.line_capacity.saturating_sub(usage.lines).min(220) as usize;
     if max_q < 40 {
         return;
     }
@@ -1256,17 +1257,18 @@ pub fn on_render_level_stage(
     };
 
     let t_sec = now as f64 * 0.001;
-    // Base right-hand viewmodel root pose (arm + knife move as ONE unified skeletal rig!)
+    // Broadside-facing native viewmodel pose: rotated ~70° around Y (`arm_ry = 1.22`) so the camera
+    // sees the FULL WIDE SIDE PROFILE of every blade, hook, sawback & butterfly handle (never edge-on!).
     let mut arm_off = [
-        0.19 + (walk_ph).cos() * 0.011 - sway_y * 0.0036 - sprint_b * 0.035,
-        -0.18 + (walk_ph * 2.0).sin() * 0.009 + (t_sec * 2.1).sin() * 0.004 + sway_p * 0.0032
-            - land_dip * 0.060
-            - sprint_b * 0.030,
+        0.16 + (walk_ph).cos() * 0.009 - sway_y * 0.0034 - sprint_b * 0.030,
+        -0.17 + (walk_ph * 2.0).sin() * 0.008 + (t_sec * 2.1).sin() * 0.003 + sway_p * 0.0030
+            - land_dip * 0.055
+            - sprint_b * 0.025,
         0.38 - sprint_b * 0.02,
     ];
-    let mut arm_rx = 0.18 + sprint_b * 0.28;
-    let mut arm_ry = -0.26 - sprint_b * 0.20;
-    let mut arm_rz = 0.96 - strafe_r * 0.16;
+    let mut arm_rx = 0.14 + sprint_b * 0.22;
+    let mut arm_ry = 1.22 - sprint_b * 0.16;
+    let mut arm_rz = 0.88 - strafe_r * 0.14;
 
     let mut knife_rel_pos = [0.0_f64; 3];
     let mut knife_rel_rot = [0.0_f64; 3];
@@ -1361,7 +1363,7 @@ pub fn on_render_level_stage(
         rx: arm_rx + knife_rel_rot[0],
         ry: arm_ry + knife_rel_rot[1],
         rz: arm_rz + knife_rel_rot[2],
-        scale: user_scale,
+        scale: user_scale * 1.22,
     };
 
     let mut quads = Vec::with_capacity(420);
