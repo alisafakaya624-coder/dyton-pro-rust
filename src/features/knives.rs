@@ -1067,6 +1067,7 @@ fn eval_track(keys: &[RigKeyframe], t: f64) -> RigKeyframe {
 
 /// Renders a clean Minecraft-proportioned 3D Right Arm (sleeve + cuff + hand gripping the knife)
 /// parented directly to the animated arm bone so the arm moves in 100% sync with every flip/slash!
+#[allow(dead_code)]
 fn build_animated_mc_arm(
     arm_vs: &ViewSpace,
     quads: &mut Vec<WorldQuad>,
@@ -1146,15 +1147,15 @@ pub fn draw_fps_knife_hud(
     let tw1 = draw.styled_text_width_scaled(&display, 0.86);
     let tw2 = draw.styled_text_width_scaled(sub, 0.74);
     let w = tw1.max(tw2) + 24.0;
-    let h = 30.0_f32;
+    let h = 34.0_f32;
     let x = (sw - w - 14.0).max(8.0);
     let y = (sh - h - 14.0).max(8.0);
     draw_rounded_rect(draw, x, y, w, h, 4.0, 0xE00B_0B0C);
     draw_rounded_border(draw, x, y, w, h, 4.0, 1.0, 0x36FF_FFFF);
     // Solid flat orange indicator bar on right edge
     draw.fill([x + w - 3.0, y + 4.0, 2.0, h - 8.0], 0xFFF9_7316);
-    draw.styled_text_scaled(&display, [x + 9.0, y + 5.0], 0xFFFF_FFFF, 0.86, false);
-    draw.styled_text_scaled(sub, [x + 9.0, y + 17.0], if inspecting { 0xFFF9_7316 } else { 0xFF8E_8E93 }, 0.74, false);
+    draw.styled_text_scaled(&display, [x + 9.0, y + 5.0], 0xFFFF_FFFF, 0.84, false);
+    draw.styled_text_scaled(sub, [x + 9.0, y + 20.0], if inspecting { 0xFFF9_7316 } else { 0xFF8E_8E93 }, 0.72, false);
 }
 
 // ============================================================================
@@ -1351,18 +1352,6 @@ pub fn on_render_level_stage(
         }
     }
 
-    let arm_vs = ViewSpace {
-        origin: cam.position,
-        right,
-        up,
-        fwd,
-        offset: arm_off,
-        rx: arm_rx,
-        ry: arm_ry,
-        rz: arm_rz,
-        scale: user_scale,
-    };
-
     let vs = ViewSpace {
         origin: cam.position,
         right,
@@ -1378,10 +1367,8 @@ pub fn on_render_level_stage(
     let mut quads = Vec::with_capacity(420);
     let mut lines = Vec::with_capacity(96);
 
-    // 1. Keyframed 3D Minecraft Arm + Wrist (moves 100% in sync with every inspect/pullout/slash!)
-    build_animated_mc_arm(&arm_vs, &mut quads, &mut lines, max_q, max_l);
-
-    // 2. Watertight 3D Knife Mesh gripped in the animated hand
+    // Original Minecraft viewmodel hand is kept intact (zero fake 3D arm drawn!).
+    // Watertight 3D Knife Mesh sits cleanly inside the original Minecraft hand.
     let use_obj = state.get_bool("knife_vfx", "use_custom_obj", false);
     if !use_obj || !draw_loaded_obj_if_present(model_id, &vs, spec, &mut quads, max_q) {
         match spec.family {

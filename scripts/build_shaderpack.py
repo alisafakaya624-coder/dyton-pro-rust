@@ -1144,6 +1144,37 @@ fn dy_sky_sakura_twilight(dir: vec3<f32>, t: f32) -> vec3<f32> {
     return col * smoothstep(-0.16, 0.03, dir.y) * dyton_sky_intensity;
 }
 
+// Style 119: Amber Caustics (Silky Per-Pixel Golden-Honey Silk Caustics over Burnt Bronze)
+fn dy_sky_amber_caustics(dir: vec3<f32>, t: f32) -> vec3<f32> {
+    let h = clamp(dir.y, -0.1, 1.0);
+    // Domain-warped 3D FBM caustic silk filaments (silky smooth at full 1920x1080!)
+    let p0 = dir * vec3<f32>(3.2, 2.8, 3.2);
+    let q = vec3<f32>(
+        dy_fbm(p0 + vec3<f32>(t * 0.045, 0.0, -t * 0.035)),
+        dy_fbm(p0 + vec3<f32>(5.2, 1.3 + t * 0.03, 2.8)),
+        dy_fbm(p0 + vec3<f32>(-2.4, 3.7, t * 0.04))
+    );
+    let r = dy_fbm(p0 * 1.45 + q * 2.15 + vec3<f32>(0.0, -t * 0.04, t * 0.025));
+    let r2 = dy_fbm(p0 * 2.4 - q * 1.6 + vec3<f32>(t * 0.03, 1.7, 0.0));
+    // Sharp luminous caustic ridges
+    let ridge1 = pow(clamp(1.0 - abs(r * 2.0 - 1.0), 0.0, 1.0), 3.2);
+    let ridge2 = pow(clamp(1.0 - abs(r2 * 2.0 - 1.0), 0.0, 1.0), 3.8);
+    let caustic = clamp(ridge1 * 0.85 + ridge2 * 0.55, 0.0, 1.2);
+
+    let deep_bronze = vec3<f32>(0.14, 0.055, 0.015);
+    let warm_amber = vec3<f32>(0.58, 0.27, 0.055);
+    let golden_silk = vec3<f32>(0.98, 0.66, 0.24);
+    let cream_glow = vec3<f32>(1.18, 0.96, 0.66);
+
+    var col = mix(warm_amber * 0.72, deep_bronze, smoothstep(0.0, 0.75, h));
+    col = mix(col, golden_silk, clamp(caustic * 0.82, 0.0, 1.0));
+    col += cream_glow * pow(clamp(caustic, 0.0, 1.0), 2.6) * 0.65;
+    // Warm horizon glow
+    let horiz = exp(-abs(h) * 6.5);
+    col += vec3<f32>(0.42, 0.19, 0.04) * horiz * 0.45;
+    return col * smoothstep(-0.18, 0.02, dir.y) * dyton_sky_intensity;
+}
+
 fn dy_sig_dist(nf: vec3<f32>, srgb_sig: vec3<f32>) -> f32 {
     let n_srgb = normalize(srgb_sig);
     let n_lin = normalize(pow(srgb_sig, vec3<f32>(2.2)));
@@ -1176,6 +1207,7 @@ fn dy_detect_mode_from_fog(fc: vec3<f32>) -> i32 {
     let d16 = dy_sig_dist(nf, vec3<f32>(0.02, 0.52, 0.42));  if d16 < best_d { best_d = d16; best_mode = 16; }
     let d17 = dy_sig_dist(nf, vec3<f32>(0.68, 0.05, 0.20));  if d17 < best_d { best_d = d17; best_mode = 17; }
     let d18 = dy_sig_dist(nf, vec3<f32>(0.86, 0.46, 0.72));  if d18 < best_d { best_d = d18; best_mode = 18; }
+    let d119 = dy_sig_dist(nf, vec3<f32>(0.92, 0.56, 0.10)); if d119 < best_d { best_d = d119; best_mode = 119; }
     return best_mode;
 }
 
@@ -1327,6 +1359,8 @@ fn sky(input: SkyInput) -> vec4<f32> {
         color = dy_sky_crimson_moon(dir, t);
     } else if mode == 18 {
         color = dy_sky_sakura_twilight(dir, t);
+    } else if mode == 119 {
+        color = dy_sky_amber_caustics(dir, t);
     } else if mode >= 19 && mode <= 118 {
         color = dy_sky_cosmic_pack(dir, t, mode - 19);
     } else {

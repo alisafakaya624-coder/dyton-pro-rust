@@ -2206,7 +2206,8 @@ pub fn handle_compute_fov(
 }
 
 fn custom_sky_fog_rgb(state: &DytonState) -> [f32; 3] {
-    match state.get_str("custom_sky", "style", "aurora") {
+    match state.get_str("custom_sky", "style", "amber_caustics") {
+        "amber_caustics" => [0.92, 0.56, 0.10],
         "nebula" => [0.28, 0.04, 0.42],
         "aurora" => [0.04, 0.72, 0.84],
         "plasma" => [0.01, 0.36, 0.56],
